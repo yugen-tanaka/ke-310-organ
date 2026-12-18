@@ -76,13 +76,14 @@ if(KE310_BUILD_PLUGIN)
         JUCE_VST3_CAN_REPLACE_VST2=0
     )
 
-    target_link_libraries(KE310Organ PRIVATE
-        ke310_dsp
-        ke_rhythmbox_dsp
-        juce::juce_audio_utils
-        juce::juce_audio_processors
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+    target_link_libraries(KE310Organ
+        PRIVATE
+            ke310_dsp
+            ke_rhythmbox_dsp
+            juce::juce_audio_utils
+            juce::juce_audio_processors
+        PUBLIC
+            juce::juce_recommended_config_flags
     )
 
     # Suppress third-party JUCE 8.0.6 internal Apple SDK / bundled HarfBuzz warnings on modern Xcode
@@ -140,12 +141,13 @@ if(KE310_BUILD_PLUGIN)
         JUCE_VST3_CAN_REPLACE_VST2=0
     )
 
-    target_link_libraries(KERhythmbox PRIVATE
-        ke_rhythmbox_dsp
-        juce::juce_audio_utils
-        juce::juce_audio_processors
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+    target_link_libraries(KERhythmbox
+        PRIVATE
+            ke_rhythmbox_dsp
+            juce::juce_audio_utils
+            juce::juce_audio_processors
+        PUBLIC
+            juce::juce_recommended_config_flags
     )
 
     if(APPLE)
