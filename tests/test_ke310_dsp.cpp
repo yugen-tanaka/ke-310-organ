@@ -421,6 +421,126 @@ TEST_CASE("8. SpringReverb dry bypass and bounded decaying wet tail", "[dsp][rev
     REQUIRE(tailWetLate < tailWetEarly);
 }
 
+TEST_CASE("8b. Physical SpringReverb multirate stability, dry loading, block invariance, and 10s passivity", "[dsp][reverb]")
+{
+    // 1) Multirate IIR pole stability across 44.1 / 48 / 88.2 / 96 kHz
+    for (double sr : {44100.0, 48000.0, 88200.0, 96000.0})
+    {
+        SpringReverb rev;
+        rev.prepare(sr);
+        REQUIRE(rev.dryLoadFilter().maxPoleRadius() < 0.9999);
+        REQUIRE(rev.ioFilter().maxPoleRadius() < 0.9999);
+        REQUIRE(rev.spring1DampingFilter().maxPoleRadius() < 0.9999);
+        REQUIRE(rev.spring2DampingFilter().maxPoleRadius() < 0.9999);
+    }
+
+    // 2) amount == 0.0 bit-exact bypass + AC-coupled dry bus loading on 1000 Hz vs 20 Hz sine
+    {
+        constexpr double fs = 48000.0;
+        constexpr int n = 48000;
+        std::vector<double> sin1k(n), sin20(n);
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / fs;
+            sin1k[static_cast<std::size_t>(i)] = std::sin(2.0 * std::numbers::pi * 1000.0 * t);
+            sin20[static_cast<std::size_t>(i)] = std::sin(2.0 * std::numbers::pi * 20.0 * t);
+        }
+
+        SpringReverb revZero;
+        revZero.prepare(fs);
+        std::vector<double> bypassBuf = sin1k;
+        revZero.processBlock(bypassBuf.data(), n, 0.0);
+        double maxBypassDiff = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            maxBypassDiff = std::max(maxBypassDiff, std::abs(bypassBuf[static_cast<std::size_t>(i)] - sin1k[static_cast<std::size_t>(i)]));
+        }
+        REQUIRE(maxBypassDiff == 0.0);
+
+        auto measureDryGainDb = [&](const std::vector<double>& sig) {
+            SpringReverb rev;
+            rev.prepare(fs);
+            std::vector<double> dl(n), io(n), s1(n), s2(n), wet(n), mix(n);
+            SpringReverbDebugBuffers dbg{dl.data(), io.data(), s1.data(), s2.data(), wet.data(), mix.data()};
+            rev.processBlockDebug(sig.data(), n, 1.0, dbg);
+            const double inRms = computeRms(sig.data() + n / 2, n / 2);
+            const double outRms = computeRms(dl.data() + n / 2, n / 2);
+            return 20.0 * std::log10(outRms / inRms);
+        };
+
+        const double g1kDb = measureDryGainDb(sin1k);
+        const double g20Db = measureDryGainDb(sin20);
+        REQUIRE(g1kDb > -1.25);
+        REQUIRE(g1kDb < -0.95);
+        REQUIRE(std::abs(g20Db) < 0.30);
+    }
+
+    // 3) processBlock in-place == processBlockDebug().mixOut bit-exact & block-size invariance (1/37/128/512)
+    {
+        constexpr double fs = 48000.0;
+        constexpr int n = 8192;
+        std::vector<double> stimulus(n, 0.0);
+        stimulus[0] = 1.0;
+        for (int i = 1; i < n; ++i)
+        {
+            stimulus[static_cast<std::size_t>(i)] = 0.25 * std::sin(0.137 * i) * std::cos(0.041 * i);
+        }
+
+        SpringReverb revRef;
+        revRef.prepare(fs);
+        std::vector<double> dl(n), io(n), s1(n), s2(n), wet(n), mixRef(n);
+        SpringReverbDebugBuffers dbg{dl.data(), io.data(), s1.data(), s2.data(), wet.data(), mixRef.data()};
+        revRef.processBlockDebug(stimulus.data(), n, 0.85, dbg);
+
+        for (int blk : {1, 37, 128, 512})
+        {
+            SpringReverb revBlk;
+            revBlk.prepare(fs);
+            std::vector<double> outBlk = stimulus;
+            for (int pos = 0; pos < n; pos += blk)
+            {
+                revBlk.processBlock(outBlk.data() + pos, std::min(blk, n - pos), 0.85);
+            }
+            double maxDiff = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                maxDiff = std::max(maxDiff, std::abs(outBlk[static_cast<std::size_t>(i)] - mixRef[static_cast<std::size_t>(i)]));
+            }
+            REQUIRE(maxDiff == 0.0);
+        }
+    }
+
+    // 4) 10-second impulse passivity: all finite, monotonic decay per second, final second < -180 dBFS
+    {
+        constexpr int fsInt = 48000;
+        constexpr int total = 10 * fsInt;
+        std::vector<double> imp(total, 0.0);
+        imp[0] = 1.0;
+
+        SpringReverb rev;
+        rev.prepare(static_cast<double>(fsInt));
+        std::vector<double> wet(total), mix(total);
+        SpringReverbDebugBuffers dbg{nullptr, nullptr, nullptr, nullptr, wet.data(), mix.data()};
+        rev.processBlockDebug(imp.data(), total, 1.0, dbg);
+
+        double prevSecRms = 1e9;
+        double lastSecDb = 0.0;
+        for (int sec = 0; sec < 10; ++sec)
+        {
+            const int off = sec * fsInt;
+            for (int i = 0; i < fsInt; ++i)
+            {
+                REQUIRE(std::isfinite(wet[static_cast<std::size_t>(off + i)]));
+            }
+            const double secRms = computeRms(wet.data() + off, fsInt);
+            REQUIRE(secRms < prevSecRms);
+            prevSecRms = secRms;
+            lastSecDb = 20.0 * std::log10(secRms);
+        }
+        REQUIRE(lastSecDb < -180.0);
+    }
+}
+
 TEST_CASE("9. MidiRouter multi-channel, custom user channels, layering, split & stuck-note protection", "[dsp][midi]")
 {
     MidiRouter router;

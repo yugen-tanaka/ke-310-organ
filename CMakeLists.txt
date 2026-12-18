@@ -193,6 +193,10 @@ if(KE310_BUILD_TESTS)
     target_link_libraries(ke310_render_cli PRIVATE ke310_dsp)
     ke310_apply_warnings(ke310_render_cli)
 
+    add_executable(ke310_spring_reverb_parity_cli tests/ke310_spring_reverb_parity_cli.cpp)
+    target_link_libraries(ke310_spring_reverb_parity_cli PRIVATE ke310_dsp)
+    ke310_apply_warnings(ke310_spring_reverb_parity_cli)
+
     add_executable(ke_rhythmbox_dsp_tests tests/test_ke_rhythmbox_dsp.cpp)
     target_link_libraries(ke_rhythmbox_dsp_tests PRIVATE ke_rhythmbox_dsp Catch2::Catch2WithMain)
     ke310_apply_warnings(ke_rhythmbox_dsp_tests)
