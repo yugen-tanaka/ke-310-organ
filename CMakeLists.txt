@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(ke-310-organ VERSION 0.1.1 LANGUAGES C CXX)
+project(ke-310-organ VERSION 0.1.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -76,13 +76,14 @@ if(KE310_BUILD_PLUGIN)
         JUCE_VST3_CAN_REPLACE_VST2=0
     )
 
-    target_link_libraries(KE310Organ PRIVATE
-        ke310_dsp
-        ke_rhythmbox_dsp
-        juce::juce_audio_utils
-        juce::juce_audio_processors
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+    target_link_libraries(KE310Organ
+        PRIVATE
+            ke310_dsp
+            ke_rhythmbox_dsp
+            juce::juce_audio_utils
+            juce::juce_audio_processors
+        PUBLIC
+            juce::juce_recommended_config_flags
     )
 
     # Suppress third-party JUCE 8.0.6 internal Apple SDK / bundled HarfBuzz warnings on modern Xcode
@@ -140,12 +141,13 @@ if(KE310_BUILD_PLUGIN)
         JUCE_VST3_CAN_REPLACE_VST2=0
     )
 
-    target_link_libraries(KERhythmbox PRIVATE
-        ke_rhythmbox_dsp
-        juce::juce_audio_utils
-        juce::juce_audio_processors
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+    target_link_libraries(KERhythmbox
+        PRIVATE
+            ke_rhythmbox_dsp
+            juce::juce_audio_utils
+            juce::juce_audio_processors
+        PUBLIC
+            juce::juce_recommended_config_flags
     )
 
     if(APPLE)
@@ -192,6 +194,10 @@ if(KE310_BUILD_TESTS)
     add_executable(ke310_render_cli tests/ke310_render_cli.cpp)
     target_link_libraries(ke310_render_cli PRIVATE ke310_dsp)
     ke310_apply_warnings(ke310_render_cli)
+
+    add_executable(ke310_spring_reverb_parity_cli tests/ke310_spring_reverb_parity_cli.cpp)
+    target_link_libraries(ke310_spring_reverb_parity_cli PRIVATE ke310_dsp)
+    ke310_apply_warnings(ke310_spring_reverb_parity_cli)
 
     add_executable(ke_rhythmbox_dsp_tests tests/test_ke_rhythmbox_dsp.cpp)
     target_link_libraries(ke_rhythmbox_dsp_tests PRIVATE ke_rhythmbox_dsp Catch2::Catch2WithMain)
