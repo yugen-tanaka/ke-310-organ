@@ -8,7 +8,7 @@
   1979 Analog Transistor Home Organ &amp; Built-In / Standalone Analog Rhythm Synthesizer &mdash; VST&reg; 3 / macOS AudioUnit (AU) / Standalone
 </p>
 <p align="center">
-  <em>Current Status: Public Alpha (<code>v0.1.2-alpha</code>) &bull; License: AGPLv3</em>
+  <em>Current Status: Public Alpha (<code>v0.1.3-alpha</code>) &bull; License: AGPLv3</em>
 </p>
 
 <p align="center">
@@ -35,13 +35,13 @@
 ## Overview / 概要
 
 **KE-310 Organ** is the first instrument in the **Retro Home Organ Collection** developed by **Yuguen Organ (ゆうげんオルガン)**.
-It models the tone generators, divider architecture, analog formant filters, keying/envelope buses, spring reverb, built-in hornless rotary drum speaker, and built-in **KE Rhythmbox** analog percussion synthesizer of the 1979 KE-310 transistor home organ in real-time C++20 DSP (`JUCE 8`). Alongside **KE-310 Organ**, the rhythm section is also included as a dedicated standalone instrument plugin (**KE Rhythmbox**).
+Based on system identification from hardware line-out recordings and a divider-based organ architecture, it models the tone generators, formant filters, keying/envelope behavior, spring reverb, and built-in **KE Rhythmbox** analog percussion synthesizer of the 1979 KE-310 transistor home organ in real-time C++20 DSP (`JUCE 8`). Alongside **KE-310 Organ**, the rhythm section is also included as a dedicated standalone instrument plugin (**KE Rhythmbox**).
 
 **KE-310 Organ** は、**Yuguen Organ（ゆうげんオルガン）** が贈る **Retro Home Organ Collection 第1弾** です。
-1979年製トランジスタ電子オルガン（KE-310）の音源・分周器・フォルマントフィルタ・キーイング回路・スプリングリバーブ・内蔵ホーンなしロータリードラムスピーカーに加え、実機内蔵のリズムマシン **KE Rhythmbox** までをリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
+1979年製トランジスタ電子オルガン（KE-310）の実機ラインアウト収録音をもとにシステム同定を行い、分周方式を前提とした音源・フォルマントフィルタ・キーイング／エンベロープ挙動・スプリングリバーブおよび実機内蔵リズムマシン **KE Rhythmbox** をリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
 
 > [!NOTE]
-> This is an **Alpha release (`v0.1.2-alpha`)**. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
+> This is an **Alpha release (`v0.1.3-alpha`)**. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
 
 ---
 
@@ -54,9 +54,9 @@ It models the tone generators, divider architecture, analog formant filters, key
   - **Pedalboard (13 keys, C2–C3)**: 3 tone levers (`BOURDON 16'`, `MAJOR FLUTE 8'`, `STRING BASS`), authentic low-note priority monophonic VCO + `PEDAL SUSTAIN`
 - **Upper Preset Section**:
   - `ORGAN SILENT`, `PERCUS. 2 2/3'` (single-trigger legato behavior), `WOW TRUMPET` (envelope-triggered wah sweep with legato carry-over), `BANJO`, `MANDOLIN`, `MARIMBA` (alternating 8'/4' repeat VCA), `PIANO`, `HARPSICHORD`
-  - Authentic shared 8'/4' decay keying behavior (`PIANO` / `HARPSICHORD` + `UPPER SUSTAIN` interaction matching hardware circuit behavior)
+  - Authentic shared 8'/4' decay keying behavior (`PIANO` / `HARPSICHORD` + `UPPER SUSTAIN` interaction matching hardware behavior)
 - **Built-in Hornless Rotary Drum Speaker & Effects**:
-  - Mechanical **single-rotor drum model** with smooth asymmetric motor acceleration/deceleration inertia: `CHORUS` (Slow), `TREMOLO` (Fast), and Brake (both OFF)
+  - Mechanical **single-rotor drum model** *(currently an estimated model, not yet based on acoustic measurements)* with smooth asymmetric motor acceleration/deceleration inertia: `CHORUS` (Slow), `TREMOLO` (Fast), and Brake (both OFF)
   - User-adjustable **Rotary Slow (Hz)** and **Rotary Fast (Hz)** speeds
   - `VIBRATO`, `VIBRATO FAST`, `DELAY VIBRATO` (disabled automatically when `PIANO` / `HARPSICHORD` active, just like hardware), `ENSEMBLE` (routes Stationary voices into Rotor), `REVERB` (spring tank model), and loudness-compensated `EXPRESSION` pedal
 - **4-Stereo-Bus Multi-Out (DAW Flexibility)**:
@@ -119,7 +119,7 @@ Pre-built binaries for both **KE-310 Organ** and **KE Rhythmbox** are published 
 
 ## Build from Source / ソースからのビルド
 
-Requirements: CMake >= 3.22, a C++20 compiler, Git, and internet access (to fetch JUCE 8.0.6 and Catch2 v3.7.1 via `FetchContent`).
+Requirements: CMake >= 3.22, a C++20 compiler, Git, and internet access (to fetch JUCE 8.0.18-security and Catch2 v3.7.1 via `FetchContent`).
 
 ```bash
 # Configure & Build (Release VST3 / AU / Standalone / Catch2 Tests for both plugins)
@@ -136,8 +136,8 @@ ctest --test-dir build --output-on-failure -V
 
 ## License & Disclaimer / ライセンス・免責事項
 
-- **License**: Released under the **GNU Affero General Public License v3.0 (AGPLv3)** (see [LICENSE](LICENSE)). Pre-built binaries combine AGPLv3 code (this project and [JUCE 8.0.6](https://github.com/juce-framework/JUCE/tree/8.0.6)) with the bundled Steinberg VST 3 SDK 3.7.12 (used under GNU GPLv3) pursuant to Section 13 of both licenses.
-- **Third-Party Licenses & Notices**: See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt), and [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) for full license texts and attributions of JUCE 8.0.6 and its bundled dependencies.
-- **Corresponding Source**: Full source code for this repository is available at <https://github.com/yugen-tanaka/ke-310-organ> (matching release tags), and the exact JUCE 8.0.6 source is available at <https://github.com/juce-framework/JUCE/tree/8.0.6>.
+- **License**: Released under the **GNU Affero General Public License v3.0 (AGPLv3)** (see [LICENSE](LICENSE)). Pre-built binaries combine AGPLv3 code (this project and [JUCE 8.0.18-security](https://github.com/juce-framework/JUCE/tree/8.0.18-security)) with permissive third-party components, including the bundled Steinberg VST 3 SDK 3.8.0 (MIT License).
+- **Third-Party Licenses & Notices**: See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) for full license texts and attributions of JUCE 8.0.18-security and its bundled dependencies.
+- **Corresponding Source**: Full source code for this repository is available at <https://github.com/yugen-tanaka/ke-310-organ> (matching release tags), and the exact JUCE 8.0.18-security source is available at <https://github.com/juce-framework/JUCE/tree/8.0.18-security>.
 - **Trademarks**: VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries.
 - **Disclaimer**: *KE-310 Organ* and *KE Rhythmbox* are independent software modeling projects created by **Yuguen Organ (ゆうげんオルガン)**. They are not affiliated with, endorsed by, or sponsored by any hardware musical instrument manufacturer. All stop and rhythm names refer to traditional electronic organ terminology.

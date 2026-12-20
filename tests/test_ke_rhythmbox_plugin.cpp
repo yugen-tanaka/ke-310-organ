@@ -75,6 +75,29 @@ public:
     double ppq = 0.0;
 };
 
+struct EditorDeleter
+{
+    juce::AudioProcessor* processor = nullptr;
+    void operator()(juce::AudioProcessorEditor* ed) const noexcept
+    {
+        if (ed != nullptr)
+        {
+            if (processor != nullptr)
+            {
+                processor->editorBeingDeleted(ed);
+            }
+            delete ed;
+        }
+    }
+};
+
+using ScopedEditor = std::unique_ptr<juce::AudioProcessorEditor, EditorDeleter>;
+
+ScopedEditor makeScopedEditor(juce::AudioProcessor& proc)
+{
+    return ScopedEditor(proc.createEditorAndMakeActive(), EditorDeleter{&proc});
+}
+
 } // namespace
 
 TEST_CASE("Rhythmbox Plugin 1: Main Stereo bus, default silence, 16 ROM patterns & Wired-OR", "[rb_plugin][buses]")
@@ -333,7 +356,7 @@ TEST_CASE("Rhythmbox Plugin 5: Custom GUI Editor, audition pad triggers, resize 
     REQUIRE(proc.readTelemetry().lamp.isRunning);
     REQUIRE(proc.readTelemetry().lamp.beatFlash);
 
-    std::unique_ptr<juce::AudioProcessorEditor> rawEditor(proc.createEditorIfNeeded());
+    auto rawEditor = makeScopedEditor(proc);
     REQUIRE(rawEditor != nullptr);
     auto* rbEditor = dynamic_cast<RhythmboxAudioProcessorEditor*>(rawEditor.get());
     REQUIRE(rbEditor != nullptr);
@@ -358,7 +381,7 @@ TEST_CASE("Rhythmbox Plugin 5: Custom GUI Editor, audition pad triggers, resize 
     proc.processBlock(buf, midi);
     proc.setRhythmStartHeldFromUi(false);
     rawEditor.reset();
-    rawEditor.reset(proc.createEditorIfNeeded());
+    rawEditor = makeScopedEditor(proc);
     rbEditor = dynamic_cast<RhythmboxAudioProcessorEditor*>(rawEditor.get());
     REQUIRE(rbEditor != nullptr);
 
@@ -424,7 +447,7 @@ TEST_CASE("Rhythmbox Plugin 6: Pattern button clicks select/unselect patterns, m
     proc.prepareToPlay(48000.0, 512);
     auto& apvts = proc.apvts();
 
-    std::unique_ptr<juce::AudioProcessorEditor> rawEditor(proc.createEditorIfNeeded());
+    auto rawEditor = makeScopedEditor(proc);
     REQUIRE(rawEditor != nullptr);
     auto* rbEditor = dynamic_cast<RhythmboxAudioProcessorEditor*>(rawEditor.get());
     REQUIRE(rbEditor != nullptr);
@@ -539,7 +562,7 @@ TEST_CASE("Rhythmbox Plugin 7: START/STOP buttons, BREAK, MIDI Key Start & MIDI 
     setParamUnnorm(apvts, param_ids::rbBpm, 120.0f);
     setParamUnnorm(apvts, param_ids::rbMidiCh, 17.0f); // Disable GM drum map so trigger notes don't double-trigger voices
 
-    std::unique_ptr<juce::AudioProcessorEditor> rawEditor(proc.createEditorIfNeeded());
+    auto rawEditor = makeScopedEditor(proc);
     REQUIRE(rawEditor != nullptr);
     auto* rbEditor = dynamic_cast<RhythmboxAudioProcessorEditor*>(rawEditor.get());
     REQUIRE(rbEditor != nullptr);
@@ -712,7 +735,7 @@ TEST_CASE("Rhythmbox Plugin 8: Unified DAW Host Sync, Standalone Mode isolation 
     proc.prepareToPlay(48000.0, 512);
     auto& apvts = proc.apvts();
 
-    std::unique_ptr<juce::AudioProcessorEditor> rawEditor(proc.createEditorIfNeeded());
+    auto rawEditor = makeScopedEditor(proc);
     REQUIRE(rawEditor != nullptr);
     auto* rbEditor = dynamic_cast<RhythmboxAudioProcessorEditor*>(rawEditor.get());
     REQUIRE(rbEditor != nullptr);

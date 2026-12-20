@@ -45,6 +45,29 @@ public:
     double ppq = 0.0;
 };
 
+struct EditorDeleter
+{
+    juce::AudioProcessor* processor = nullptr;
+    void operator()(juce::AudioProcessorEditor* ed) const noexcept
+    {
+        if (ed != nullptr)
+        {
+            if (processor != nullptr)
+            {
+                processor->editorBeingDeleted(ed);
+            }
+            delete ed;
+        }
+    }
+};
+
+using ScopedEditor = std::unique_ptr<juce::AudioProcessorEditor, EditorDeleter>;
+
+ScopedEditor makeScopedEditor(juce::AudioProcessor& proc)
+{
+    return ScopedEditor(proc.createEditorAndMakeActive(), EditorDeleter{&proc});
+}
+
 } // namespace
 
 TEST_CASE("Plugin 1. 3-stereo-bus multi-out separation and ENSEMBLE routing", "[plugin][buses]")
@@ -317,7 +340,7 @@ TEST_CASE("Plugin 5. Custom KE-310 Retro GUI Editor instantiation, APVTS sync & 
     REQUIRE(proc.rotorBusRms() > 0.002f);
     REQUIRE(proc.stationaryBusRms() > 0.002f);
 
-    std::unique_ptr<juce::AudioProcessorEditor> editor(proc.createEditorIfNeeded());
+    auto editor = makeScopedEditor(proc);
     REQUIRE(editor != nullptr);
     auto* organEditor = dynamic_cast<KE310AudioProcessorEditor*>(editor.get());
     REQUIRE(organEditor != nullptr);
@@ -700,7 +723,7 @@ TEST_CASE("Plugin 8. Embedded KE Rhythmbox START/STOP buttons & DAW Host Sync co
     setParamUnnorm(apvts, param_ids::upperTibia8, 0.0f);
     setParamUnnorm(apvts, param_ids::organSilent, 1.0f);
 
-    std::unique_ptr<juce::AudioProcessorEditor> rawEditor(proc.createEditorIfNeeded());
+    auto rawEditor = makeScopedEditor(proc);
     REQUIRE(rawEditor != nullptr);
     auto* organEditor = dynamic_cast<KE310AudioProcessorEditor*>(rawEditor.get());
     REQUIRE(organEditor != nullptr);
