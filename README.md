@@ -5,10 +5,10 @@
 <h1 align="center">KE-310 Organ &amp; KE Rhythmbox</h1>
 <p align="center">
   <strong>Retro Home Organ Collection #1</strong> by <strong>Yuguen Organ (ゆうげんオルガン)</strong><br>
-  1979 Analog Transistor Home Organ &amp; Built-In / Standalone Analog Rhythm Synthesizer &mdash; VST3 / macOS AudioUnit (AU) / Standalone
+  1979 Analog Transistor Home Organ &amp; Built-In / Standalone Analog Rhythm Synthesizer &mdash; VST&reg; 3 / macOS AudioUnit (AU) / Standalone
 </p>
 <p align="center">
-  <em>Current Status: Public Alpha (<code>v0.1.2-alpha</code>) &bull; License: GPLv3</em>
+  <em>Current Status: Public Alpha (<code>v0.1.2-alpha</code>) &bull; License: AGPLv3</em>
 </p>
 
 <p align="center">
@@ -136,6 +136,8 @@ ctest --test-dir build --output-on-failure -V
 
 ## License & Disclaimer / ライセンス・免責事項
 
-- **License**: Released under the **GNU General Public License v3.0 (GPLv3)** (compatible with JUCE 8 open-source licensing). The copyright holder (**Yuguen Organ**) retains the right to distribute this software under separate commercial or proprietary license terms. By submitting a Pull Request or contribution to this repository, you agree that your contribution may be licensed and distributed under both GPLv3 and separate commercial terms; see [LICENSE](LICENSE) for full details.
-- **Framework**: Built with [JUCE 8](https://juce.com/).
+- **License**: Released under the **GNU Affero General Public License v3.0 (AGPLv3)** (see [LICENSE](LICENSE)). Pre-built binaries combine AGPLv3 code (this project and [JUCE 8.0.6](https://github.com/juce-framework/JUCE/tree/8.0.6)) with the bundled Steinberg VST 3 SDK 3.7.12 (used under GNU GPLv3) pursuant to Section 13 of both licenses.
+- **Third-Party Licenses & Notices**: See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt), and [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) for full license texts and attributions of JUCE 8.0.6 and its bundled dependencies.
+- **Corresponding Source**: Full source code for this repository is available at <https://github.com/yugen-tanaka/ke-310-organ> (matching release tags), and the exact JUCE 8.0.6 source is available at <https://github.com/juce-framework/JUCE/tree/8.0.6>.
+- **Trademarks**: VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries.
 - **Disclaimer**: *KE-310 Organ* and *KE Rhythmbox* are independent software modeling projects created by **Yuguen Organ (ゆうげんオルガン)**. They are not affiliated with, endorsed by, or sponsored by any hardware musical instrument manufacturer. All stop and rhythm names refer to traditional electronic organ terminology.
