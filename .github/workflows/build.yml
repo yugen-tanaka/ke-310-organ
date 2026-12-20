@@ -50,12 +50,12 @@ jobs:
           mkdir -p dist_stage_ke310 dist_stage_rb dist_out
           cp -a "build/KE310Organ_artefacts/Release/VST3/KE-310 Organ.vst3" dist_stage_ke310/
           cp -a "build/KE310Organ_artefacts/Release/Standalone/KE-310 Organ" dist_stage_ke310/
-          cp README.md LICENSE dist_stage_ke310/
+          cp -R README.md LICENSE THIRD_PARTY_LICENSES.md LICENSES dist_stage_ke310/
           (cd dist_stage_ke310 && zip -r ../dist_out/KE-310-Organ-Linux-x64.zip .)
 
           cp -a "build/KERhythmbox_artefacts/Release/VST3/KE Rhythmbox.vst3" dist_stage_rb/
           cp -a "build/KERhythmbox_artefacts/Release/Standalone/KE Rhythmbox" dist_stage_rb/
-          cp README.md LICENSE dist_stage_rb/
+          cp -R README.md LICENSE THIRD_PARTY_LICENSES.md LICENSES dist_stage_rb/
           (cd dist_stage_rb && zip -r ../dist_out/KE-Rhythmbox-Linux-x64.zip .)
 
       - name: Upload Linux release packages
@@ -114,13 +114,13 @@ jobs:
           cp -R "build/KE310Organ_artefacts/Release/VST3/KE-310 Organ.vst3" dist_stage_ke310/
           cp -R "build/KE310Organ_artefacts/Release/AU/KE-310 Organ.component" dist_stage_ke310/
           cp -R "build/KE310Organ_artefacts/Release/Standalone/KE-310 Organ.app" dist_stage_ke310/
-          cp README.md LICENSE dist_stage_ke310/
+          cp -R README.md LICENSE THIRD_PARTY_LICENSES.md LICENSES dist_stage_ke310/
           ditto -c -k dist_stage_ke310 "dist_out/KE-310-Organ-macOS-Universal.zip"
 
           cp -R "build/KERhythmbox_artefacts/Release/VST3/KE Rhythmbox.vst3" dist_stage_rb/
           cp -R "build/KERhythmbox_artefacts/Release/AU/KE Rhythmbox.component" dist_stage_rb/
           cp -R "build/KERhythmbox_artefacts/Release/Standalone/KE Rhythmbox.app" dist_stage_rb/
-          cp README.md LICENSE dist_stage_rb/
+          cp -R README.md LICENSE THIRD_PARTY_LICENSES.md LICENSES dist_stage_rb/
           ditto -c -k dist_stage_rb "dist_out/KE-Rhythmbox-macOS-Universal.zip"
 
       - name: Upload macOS release packages
@@ -175,12 +175,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist_stage_ke310, dist_stage_rb, dist_out | Out-Null
           Copy-Item -Recurse "build\KE310Organ_artefacts\Release\VST3\KE-310 Organ.vst3" dist_stage_ke310\
           Copy-Item "build\KE310Organ_artefacts\Release\Standalone\KE-310 Organ.exe" dist_stage_ke310\
-          Copy-Item README.md, LICENSE dist_stage_ke310\
+          Copy-Item README.md, LICENSE, THIRD_PARTY_LICENSES.md dist_stage_ke310\
+          Copy-Item -Recurse LICENSES dist_stage_ke310\
           Compress-Archive -Path "dist_stage_ke310\*" -DestinationPath "dist_out\KE-310-Organ-Windows-x64.zip" -Force
 
           Copy-Item -Recurse "build\KERhythmbox_artefacts\Release\VST3\KE Rhythmbox.vst3" dist_stage_rb\
           Copy-Item "build\KERhythmbox_artefacts\Release\Standalone\KE Rhythmbox.exe" dist_stage_rb\
-          Copy-Item README.md, LICENSE dist_stage_rb\
+          Copy-Item README.md, LICENSE, THIRD_PARTY_LICENSES.md dist_stage_rb\
+          Copy-Item -Recurse LICENSES dist_stage_rb\
           Compress-Archive -Path "dist_stage_rb\*" -DestinationPath "dist_out\KE-Rhythmbox-Windows-x64.zip" -Force
 
       - name: Upload Windows release packages
