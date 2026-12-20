@@ -119,7 +119,7 @@ Pre-built binaries for both **KE-310 Organ** and **KE Rhythmbox** are published 
 
 ## Build from Source / ソースからのビルド
 
-Requirements: CMake >= 3.22, a C++20 compiler, Git, and internet access (to fetch JUCE 8.0.6 and Catch2 v3.7.1 via `FetchContent`).
+Requirements: CMake >= 3.22, a C++20 compiler, Git, and internet access (to fetch JUCE 8.0.18-security and Catch2 v3.7.1 via `FetchContent`).
 
 ```bash
 # Configure & Build (Release VST3 / AU / Standalone / Catch2 Tests for both plugins)
@@ -136,8 +136,8 @@ ctest --test-dir build --output-on-failure -V
 
 ## License & Disclaimer / ライセンス・免責事項
 
-- **License**: Released under the **GNU Affero General Public License v3.0 (AGPLv3)** (see [LICENSE](LICENSE)). Pre-built binaries combine AGPLv3 code (this project and [JUCE 8.0.6](https://github.com/juce-framework/JUCE/tree/8.0.6)) with the bundled Steinberg VST 3 SDK 3.7.12 (used under GNU GPLv3) pursuant to Section 13 of both licenses.
-- **Third-Party Licenses & Notices**: See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt), and [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) for full license texts and attributions of JUCE 8.0.6 and its bundled dependencies.
-- **Corresponding Source**: Full source code for this repository is available at <https://github.com/yugen-tanaka/ke-310-organ> (matching release tags), and the exact JUCE 8.0.6 source is available at <https://github.com/juce-framework/JUCE/tree/8.0.6>.
+- **License**: Released under the **GNU Affero General Public License v3.0 (AGPLv3)** (see [LICENSE](LICENSE)). Pre-built binaries combine AGPLv3 code (this project and [JUCE 8.0.18-security](https://github.com/juce-framework/JUCE/tree/8.0.18-security)) with permissive third-party components, including the bundled Steinberg VST 3 SDK 3.8.0 (MIT License).
+- **Third-Party Licenses & Notices**: See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt) for full license texts and attributions of JUCE 8.0.18-security and its bundled dependencies.
+- **Corresponding Source**: Full source code for this repository is available at <https://github.com/yugen-tanaka/ke-310-organ> (matching release tags), and the exact JUCE 8.0.18-security source is available at <https://github.com/juce-framework/JUCE/tree/8.0.18-security>.
 - **Trademarks**: VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries.
 - **Disclaimer**: *KE-310 Organ* and *KE Rhythmbox* are independent software modeling projects created by **Yuguen Organ (ゆうげんオルガン)**. They are not affiliated with, endorsed by, or sponsored by any hardware musical instrument manufacturer. All stop and rhythm names refer to traditional electronic organ terminology.
