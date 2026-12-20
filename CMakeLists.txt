@@ -40,7 +40,7 @@ if(KE310_BUILD_PLUGIN)
     FetchContent_Declare(
         JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG 8.0.6
+        GIT_TAG 8.0.18-security
         GIT_SHALLOW TRUE
     )
     FetchContent_MakeAvailable(JUCE)
@@ -74,6 +74,7 @@ if(KE310_BUILD_PLUGIN)
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_ASIO=0
     )
 
     target_link_libraries(KE310Organ
@@ -86,7 +87,7 @@ if(KE310_BUILD_PLUGIN)
             juce::juce_recommended_config_flags
     )
 
-    # Suppress third-party JUCE 8.0.6 internal Apple SDK / bundled HarfBuzz warnings on modern Xcode
+    # Suppress third-party JUCE 8.0.18-security internal Apple SDK / bundled HarfBuzz warnings on modern Xcode
     if(APPLE)
         target_compile_options(KE310Organ PUBLIC
             -Wno-unknown-warning-option
@@ -139,6 +140,7 @@ if(KE310_BUILD_PLUGIN)
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_ASIO=0
     )
 
     target_link_libraries(KERhythmbox
