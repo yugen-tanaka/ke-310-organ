@@ -35,10 +35,10 @@
 ## Overview / 概要
 
 **KE-310 Organ** is the first instrument in the **Retro Home Organ Collection** developed by **Yuguen Organ (ゆうげんオルガン)**.
-Based on system identification from hardware line-out recordings and a divider-based organ architecture, it models the tone generators, formant filters, keying/envelope behavior, spring reverb, and built-in **KE Rhythmbox** analog percussion synthesizer of the 1979 KE-310 transistor home organ in real-time C++20 DSP (`JUCE 8`), together with a currently unmeasured, estimated model of its built-in hornless rotary drum speaker. Alongside **KE-310 Organ**, the rhythm section is also included as a dedicated standalone instrument plugin (**KE Rhythmbox**).
+Based on system identification from hardware line-out recordings and a divider-based organ architecture, it models the tone generators, formant filters, keying/envelope behavior, spring reverb, and built-in **KE Rhythmbox** analog percussion synthesizer of the 1979 KE-310 transistor home organ in real-time C++20 DSP (`JUCE 8`). Alongside **KE-310 Organ**, the rhythm section is also included as a dedicated standalone instrument plugin (**KE Rhythmbox**).
 
 **KE-310 Organ** は、**Yuguen Organ（ゆうげんオルガン）** が贈る **Retro Home Organ Collection 第1弾** です。
-1979年製トランジスタ電子オルガン（KE-310）の実機ラインアウト収録音をもとにシステム同定を行い、分周方式を前提とした音源・フォルマントフィルタ・キーイング／エンベロープ挙動・スプリングリバーブおよび実機内蔵リズムマシン **KE Rhythmbox** に加え、現時点では測定データに基づかない推測モデルによる内蔵ホーンなしロータリードラムスピーカーまでをリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
+1979年製トランジスタ電子オルガン（KE-310）の実機ラインアウト収録音をもとにシステム同定を行い、分周方式を前提とした音源・フォルマントフィルタ・キーイング／エンベロープ挙動・スプリングリバーブおよび実機内蔵リズムマシン **KE Rhythmbox** をリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
 
 > [!NOTE]
 > This is an **Alpha release (`v0.1.3-alpha`)**. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
