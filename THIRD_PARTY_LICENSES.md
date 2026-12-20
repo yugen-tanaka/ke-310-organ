@@ -4,16 +4,18 @@
 
 Distributed binaries of **KE-310 Organ** and **KE Rhythmbox** are released under the **GNU Affero General Public License v3.0 (AGPLv3)** (see [LICENSE](LICENSE)).
 
-In accordance with **Section 13** of both GNU AGPLv3 and GNU GPLv3, the distributed binaries combine:
+The distributed binaries combine:
 
-- **KE-310 Organ / KE Rhythmbox** and **JUCE 8.0.6** (GNU AGPLv3 — full text in [LICENSE](LICENSE))
-- **Steinberg VST 3 SDK 3.7.12**, bundled within JUCE 8.0.6 and used under **GNU GPLv3** (full text in [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt))
-- Additional permissive third-party dependencies bundled within JUCE 8.0.6 (including Apache License 2.0 components — full text in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt))
+- **KE-310 Organ / KE Rhythmbox** and **JUCE 8.0.18-security** (GNU AGPLv3 — full text in [LICENSE](LICENSE))
+- **Steinberg VST 3 SDK 3.8.0**, bundled within JUCE 8.0.18-security and used under the **MIT License**
+- Additional permissive third-party dependencies bundled within JUCE 8.0.18-security (including Apache License 2.0 components — full text in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt))
+
+Optional GPLv3-licensed SDKs bundled inside the JUCE source tree (**Avid AAX SDK** and **Steinberg ASIO SDK**) are **not** built or linked into distributed binaries (`FORMATS VST3 AU Standalone`, `JUCE_ASIO=0`).
 
 ## Corresponding Source
 
 - **KE-310 Organ & KE Rhythmbox**: <https://github.com/yugen-tanaka/ke-310-organ> (matching release tags)
-- **JUCE 8.0.6** (including bundled third-party modules and Steinberg VST 3 SDK 3.7.12): <https://github.com/juce-framework/JUCE/tree/8.0.6>
+- **JUCE 8.0.18-security** (including bundled third-party modules and Steinberg VST 3 SDK 3.8.0): <https://github.com/juce-framework/JUCE/tree/8.0.18-security>
 - **Catch2 v3.7.1** (unit tests only; not linked into distributed plugins): <https://github.com/catchorg/Catch2/tree/v3.7.1>
 
 ## Trademark Notices
@@ -22,11 +24,11 @@ VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe an
 
 ---
 
-## 1. JUCE 8.0.6 (GNU AGPLv3)
+## 1. JUCE 8.0.18-security (GNU AGPLv3)
 
 Used under the open-source **GNU Affero General Public License v3.0 (AGPLv3)** option. Full license text: [LICENSE](LICENSE).
 
-Verbatim contents of `LICENSE.md` from JUCE 8.0.6:
+Verbatim contents of `LICENSE.md` from JUCE 8.0.18-security:
 
 ```markdown
 # The JUCE Framework
@@ -44,7 +46,7 @@ If you are not licensing the JUCE Framework modules under the
 [AGPLv3](https://www.gnu.org/licenses/agpl-3.0.en.html) then by downloading,
 installing, or using the JUCE Framework, or combining the JUCE Framework with
 any other source code, object code, content or any other copyrightable work, you
-agree to the terms of the the [JUCE 8 End User Licence
+agree to the terms of the [JUCE 8 End User Licence
 Agreement](https://juce.com/legal/juce-8-licence/), and all incorporated terms
 including the [JUCE Privacy Policy](https://juce.com/legal/juce-privacy-policy/)
 and the [JUCE Website Terms of
@@ -74,15 +76,16 @@ The JUCE modules contain the following dependencies:
 - [Ogg Vorbis](modules/juce_audio_formats/codecs/oggvorbis/) ([BSD](modules/juce_audio_formats/codecs/oggvorbis/Ogg%20Vorbis%20Licence.txt))
 - [jpeglib](modules/juce_graphics/image_formats/jpglib/) ([Independent JPEG Group License](modules/juce_graphics/image_formats/jpglib/README))
 - [CHOC](modules/juce_javascript/choc/) ([ISC](modules/juce_javascript/choc/LICENSE.md)), including [QuickJS](modules/juce_javascript/choc/javascript/choc_javascript_QuickJS.h) ([MIT](modules/juce_javascript/choc/javascript/choc_javascript_QuickJS.h))
-- [LV2](modules/juce_audio_processors/format_types/LV2_SDK/) ([ISC](modules/juce_audio_processors/format_types/LV2_SDK/lv2/COPYING))
-- [pslextensions](modules/juce_audio_processors/format_types/pslextensions/ipslcontextinfo.h) ([Public domain](modules/juce_audio_processors/format_types/pslextensions/ipslcontextinfo.h))
+- [LV2](modules/juce_audio_processors_headless/format_types/LV2_SDK/) ([ISC](modules/juce_audio_processors_headless/format_types/LV2_SDK/lv2/COPYING))
+- [pslextensions](modules/juce_audio_processors_headless/format_types/pslextensions/ipslcontextinfo.h) ([Public domain](modules/juce_audio_processors_headless/format_types/pslextensions/ipslcontextinfo.h))
 - [AAX](modules/juce_audio_plugin_client/AAX/SDK/) ([Proprietary Avid AAX License/GPLv3](modules/juce_audio_plugin_client/AAX/SDK/LICENSE.txt))
-- [VST3](modules/juce_audio_processors/format_types/VST3_SDK/) ([Proprietary Steinberg VST3 License/GPLv3](modules/juce_audio_processors/format_types/VST3_SDK/LICENSE.txt))
+- [VST3](modules/juce_audio_processors_headless/format_types/VST3_SDK/) ([MIT](modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt))
 - [Box2D](modules/juce_box2d/box2d/) ([zlib](modules/juce_box2d/box2d/Box2D.h))
 - [pnglib](modules/juce_graphics/image_formats/pnglib/) ([zlib](modules/juce_graphics/image_formats/pnglib/LICENSE))
 - [zlib](modules/juce_core/zip/zlib/) ([zlib](modules/juce_core/zip/zlib/README))
 - [HarfBuzz](modules/juce_graphics/fonts/harfbuzz/) ([Old MIT](modules/juce_graphics/fonts/harfbuzz/COPYING))
 - [SheenBidi](modules/juce_graphics/unicode/sheenbidi/) ([Apache](modules/juce_graphics/unicode/sheenbidi/LICENSE))
+- [ASIO](modules/juce_audio_devices/native/asio/) ([Proprietary Steinberg ASIO License/GPLv3](modules/juce_audio_devices/native/asio/LICENSE.txt))
 
 The JUCE examples are licensed under the terms of the
 [ISC license](http://www.isc.org/downloads/software-support-policy/isc-license/).
@@ -99,76 +102,56 @@ Dependencies in the build system:
 
 ---
 
-## 2. Steinberg VST 3 SDK 3.7.12 (GNU GPLv3)
+## 2. Steinberg VST 3 SDK 3.8.0 (MIT License)
 
-Bundled in JUCE 8.0.6 (`modules/juce_audio_processors/format_types/VST3_SDK/`). Used under option **b) General Public License (GPL) Version 3**. Full license text: [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt).
+Bundled in JUCE 8.0.18-security (`modules/juce_audio_processors_headless/format_types/VST3_SDK/`). Licensed under the **MIT License**.
 
 Verbatim contents of `LICENSE.txt`:
 
 ```text
 //-----------------------------------------------------------------------------
-// LICENSE
-// (c) 2024, Steinberg Media Technologies GmbH, All Rights Reserved
-//-----------------------------------------------------------------------------
-This license applies only to files referencing this license,
-for other files of the Software Development Kit the respective embedded license text
-is applicable. The license can be found at: www.steinberg.net/sdklicenses_vst3
+MIT License
 
-This Software Development Kit is licensed under the terms of the Steinberg VST3 License,
-or alternatively under the terms of the General Public License (GPL) Version 3.
-You may use the Software Development Kit according to either of these licenses as it is
-most appropriate for your project on a case-by-case basis (commercial or not).
+Copyright (c) 2025, Steinberg Media Technologies GmbH
 
-a) Proprietary Steinberg VST3 License
-The Software Development Kit may not be distributed in parts or its entirety
-without prior written agreement by Steinberg Media Technologies GmbH.
-The SDK must not be used to re-engineer or manipulate any technology used
-in any Steinberg or Third-party application or software module,
-unless permitted by law.
-Neither the name of the Steinberg Media Technologies GmbH nor the names of its
-contributors may be used to endorse or promote products derived from this
-software without specific prior written permission.
-Before publishing a software under the proprietary license, you need to obtain a copy
-of the License Agreement signed by Steinberg Media Technologies GmbH.
-The Steinberg VST SDK License Agreement can be found at:
-www.steinberg.net/en/company/developers.html
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-THE SDK IS PROVIDED BY STEINBERG MEDIA TECHNOLOGIES GMBH "AS IS" AND
-ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
-WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
-IN NO EVENT SHALL STEINBERG MEDIA TECHNOLOGIES GMBH BE LIABLE FOR ANY DIRECT,
-INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
-BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
-LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
-OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
-OF THE POSSIBILITY OF SUCH DAMAGE.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-b) General Public License (GPL) Version 3
-Details of these licenses can be found at: www.gnu.org/licenses/gpl-3.0.html
-Please refer to the Steinberg VST usage guidelines for the use of VST, VST logo and VST 
-compatible logos:
-https://steinbergmedia.github.io/vst3_dev_portal/pages/VST+3+Licensing/Usage+guidelines.html
-//----------------------------------------------------------------------------------
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+//---------------------------------------------------------------------------------
 ```
 
 ---
 
 ## 3. Apple AudioUnitSDK (Apache License 2.0)
 
-Bundled in JUCE 8.0.6 (`modules/juce_audio_plugin_client/AU/AudioUnitSDK/`). Used on macOS AU targets under the **Apache License, Version 2.0**. Full verbatim license text: [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
+Bundled in JUCE 8.0.18-security (`modules/juce_audio_plugin_client/AU/AudioUnitSDK/`). Used on macOS AU targets under the **Apache License, Version 2.0**. Full verbatim license text: [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
 
 ---
 
 ## 4. SheenBidi (Apache License 2.0)
 
-Bundled in JUCE 8.0.6 (`modules/juce_graphics/unicode/sheenbidi/`). Licensed under the **Apache License, Version 2.0** (byte-for-byte identical license text). Full verbatim license text: [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
+Bundled in JUCE 8.0.18-security (`modules/juce_graphics/unicode/sheenbidi/`). Licensed under the **Apache License, Version 2.0** (byte-for-byte identical license text). Full verbatim license text: [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
 
 ---
 
 ## 5. HarfBuzz (Old MIT License)
 
-Bundled in JUCE 8.0.6 (`modules/juce_graphics/fonts/harfbuzz/`).
+Bundled in JUCE 8.0.18-security (`modules/juce_graphics/fonts/harfbuzz/`).
 
 Verbatim contents of `COPYING`:
 
@@ -221,7 +204,7 @@ PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
 
 ## 6. libFLAC (BSD-3-Clause)
 
-Bundled in JUCE 8.0.6 (`modules/juce_audio_formats/codecs/flac/`).
+Bundled in JUCE 8.0.18-security (`modules/juce_audio_formats/codecs/flac/`).
 
 Verbatim license block from `Flac Licence.txt`:
 
@@ -262,7 +245,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 7. Ogg Vorbis (BSD-3-Clause)
 
-Bundled in JUCE 8.0.6 (`modules/juce_audio_formats/codecs/oggvorbis/`).
+Bundled in JUCE 8.0.18-security (`modules/juce_audio_formats/codecs/oggvorbis/`).
 
 Verbatim license block from `Ogg Vorbis Licence.txt`:
 
@@ -301,7 +284,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 8. libpng (PNG Reference Library License v2)
 
-Bundled in JUCE 8.0.6 (`modules/juce_graphics/image_formats/pnglib/`).
+Bundled in JUCE 8.0.18-security (`modules/juce_graphics/image_formats/pnglib/`).
 
 Verbatim contents of `LICENSE`:
 
@@ -444,9 +427,9 @@ be appreciated.
 
 ---
 
-## 9. Independent JPEG Group — libjpeg (IJG License)
+## 9. Independent JPEG Group — libjpeg 9f (IJG License)
 
-Bundled in JUCE 8.0.6 (`modules/juce_graphics/image_formats/jpglib/`).
+Bundled in JUCE 8.0.18-security (`modules/juce_graphics/image_formats/jpglib/`).
 
 > This software is based in part on the work of the Independent JPEG Group.
 
@@ -472,7 +455,7 @@ with respect to this software, its quality, accuracy, merchantability, or
 fitness for a particular purpose.  This software is provided "AS IS", and you,
 its user, assume the entire risk as to its quality and accuracy.
 
-This software is copyright (C) 1991-1998, Thomas G. Lane.
+This software is copyright (C) 1991-2024, Thomas G. Lane, Guido Vollbeding.
 All Rights Reserved except as specified below.
 
 Permission is hereby granted to use, copy, modify, and distribute this
@@ -503,48 +486,18 @@ commercial products, provided that all warranty or liability claims are
 assumed by the product vendor.
 
 
-ansi2knr.c is included in this distribution by permission of L. Peter Deutsch,
-sole proprietor of its copyright holder, Aladdin Enterprises of Menlo Park, CA.
-ansi2knr.c is NOT covered by the above copyright and conditions, but instead
-by the usual distribution terms of the Free Software Foundation; principally,
-that you must include source code if you redistribute it.  (See the file
-ansi2knr.c for full details.)  However, since ansi2knr.c is not needed as part
-of any program generated from the IJG code, this does not limit you more than
-the foregoing paragraphs do.
-
 The Unix configuration script "configure" was produced with GNU Autoconf.
 It is copyright by the Free Software Foundation but is freely distributable.
 The same holds for its supporting scripts (config.guess, config.sub,
-ltconfig, ltmain.sh).  Another support script, install-sh, is copyright
-by M.I.T. but is also freely distributable.
-
-It appears that the arithmetic coding option of the JPEG spec is covered by
-patents owned by IBM, AT&T, and Mitsubishi.  Hence arithmetic coding cannot
-legally be used without obtaining one or more licenses.  For this reason,
-support for arithmetic coding has been removed from the free JPEG software.
-(Since arithmetic coding provides only a marginal gain over the unpatented
-Huffman mode, it is unlikely that very many implementations will support it.)
-So far as we are aware, there are no patent restrictions on the remaining
-code.
-
-The IJG distribution formerly included code to read and write GIF files.
-To avoid entanglement with the Unisys LZW patent, GIF reading support has
-been removed altogether, and the GIF writer has been simplified to produce
-"uncompressed GIFs".  This technique does not use the LZW algorithm; the
-resulting GIF files are larger than usual, but are readable by all standard
-GIF decoders.
-
-We are required to state that
-    "The Graphics Interchange Format(c) is the Copyright property of
-    CompuServe Incorporated.  GIF(sm) is a Service Mark property of
-    CompuServe Incorporated."
+ltmain.sh).  Another support script, install-sh, is copyright by X Consortium
+but is also freely distributable.
 ```
 
 ---
 
 ## 10. zlib (zlib License)
 
-Bundled in JUCE 8.0.6 (`modules/juce_core/zip/zlib/`).
+Bundled in JUCE 8.0.18-security (`modules/juce_core/zip/zlib/`).
 
 Verbatim copyright and license notice from `README`:
 
