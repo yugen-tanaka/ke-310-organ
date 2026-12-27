@@ -19,6 +19,9 @@ namespace
 
 using namespace ke310::dsp;
 
+static_assert(sizeof(KE310Engine) <= 256,
+              "KE310Engine must remain small on the stack (Windows 1 MB stack safety)");
+
 struct TimedEvent
 {
     double timeS;
@@ -1691,7 +1694,7 @@ std::array<double, 40> computeErbBandPower(const double* x, std::size_t n, doubl
     {
         return bands;
     }
-    const double rms = computeRms(x, n) + 1e-12;
+    const double rms = computeRms(x, static_cast<int>(n)) + 1e-12;
     std::size_t nfft = 4096;
     while (nfft < n && nfft < 65536)
     {
@@ -1787,7 +1790,7 @@ std::vector<double> computeRmsEnvelopeDb(const std::vector<double>& x, double sr
     {
         return envDb;
     }
-    const double rmsAll = computeRms(x.data(), n) + 1e-12;
+    const double rmsAll = computeRms(x.data(), static_cast<int>(n)) + 1e-12;
     for (std::size_t pos = 0; pos + win <= n; pos += hop)
     {
         double sumSq = 0.0;
