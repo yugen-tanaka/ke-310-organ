@@ -8,7 +8,7 @@
   1979 Analog Transistor Home Organ &amp; Built-In / Standalone Analog Rhythm Synthesizer &mdash; VST&reg; 3 / macOS AudioUnit (AU) / Standalone
 </p>
 <p align="center">
-  <em>Current Status: Public Alpha (<code>v0.1.3-alpha</code>) &bull; License: AGPLv3</em>
+  <em>Current Status: Public Alpha (<code>v0.2.0-alpha</code>) &bull; License: AGPLv3 &bull; <a href="CHANGELOG.md">Release Notes / 更新履歴</a></em>
 </p>
 
 <p align="center">
@@ -35,19 +35,25 @@
 ## Overview / 概要
 
 **KE-310 Organ** is the first instrument in the **Retro Home Organ Collection** developed by **Yuguen Organ (ゆうげんオルガン)**.
-Based on system identification from hardware line-out recordings and a divider-based organ architecture, it models the tone generators, formant filters, keying/envelope behavior, spring reverb, and built-in **KE Rhythmbox** analog percussion synthesizer of the 1979 KE-310 transistor home organ in real-time C++20 DSP (`JUCE 8`). Alongside **KE-310 Organ**, the rhythm section is also included as a dedicated standalone instrument plugin (**KE Rhythmbox**).
+Based on system identification from hardware line-out recordings and a divider-based organ architecture, it models the tone generators, register-dependent formant filter banks, keying/envelope behavior, spring reverb, and built-in **KE Rhythmbox** analog percussion synthesizer of the 1979 KE-310 transistor home organ in real-time C++20 DSP (`JUCE 8`). Alongside **KE-310 Organ**, the rhythm section is also included as a dedicated standalone instrument plugin (**KE Rhythmbox**).
 
 **KE-310 Organ** は、**Yuguen Organ（ゆうげんオルガン）** が贈る **Retro Home Organ Collection 第1弾** です。
-1979年製トランジスタ電子オルガン（KE-310）の実機ラインアウト収録音をもとにシステム同定を行い、分周方式を前提とした音源・フォルマントフィルタ・キーイング／エンベロープ挙動・スプリングリバーブおよび実機内蔵リズムマシン **KE Rhythmbox** をリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
+1979年製トランジスタ電子オルガン（KE-310）の実機ラインアウト収録音をもとにシステム同定を行い、分周方式を前提とした音源・音域別フォルマントフィルタバンク・キーイング／エンベロープ挙動・スプリングリバーブおよび実機内蔵リズムマシン **KE Rhythmbox** をリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
 
 > [!NOTE]
-> This is an **Alpha release (`v0.1.3-alpha`)**. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
+> This is an **Alpha release (`v0.2.0-alpha`)**, featuring the completely rebuilt **v2 organ sound engine** and calibrated hardware knob ranges. See [CHANGELOG.md](CHANGELOG.md) for what changed. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
 
 ---
 
 ## Key Features / 主な機能
 
 ### KE-310 Organ
+- **v2 Organ Sound Engine (Re-identified from Hardware Line-Out Recordings)**:
+  - Rebuilt Upper, Lower, and Pedal tone models (all 19 voices) with register-dependent filter banks, refined harmonic structure, subtle analog crosstalk/bleed, and multi-contact keying transients
+  - Bandlimited wavetable synthesis with precomputed note caches for low-CPU real-time performance (2–5× faster in dense multi-tab / chord scenarios)
+  - Eliminated digital re-strike click discontinuities on sounding notes and Pedal `STRING BASS` legato/retrigger transitions
+  - Hardware-calibrated volume balances across manuals, presets, pedal, and embedded rhythmbox, including authentic non-zero volume knob floors
+  - Calibrated knob curves & ranges: `REPEAT RATE` (**3.6–10.1 Hz**, linear Hz), `PERCUS. DECAY` (audio A-taper, **52–239 ms**), variable `PEDAL SUSTAIN`, and default master tuning **A4 = 440.38 Hz** (adjustable in Settings)
 - **3-Manual Organ Architecture (49 / 49 / 13 Keys)**
   - **Upper Manual (49 keys, C3–C7)**: 10 tone levers (`TIBIA 16'/8'/4'/2 2/3'`, `DIAPASON 8'`, `STRING 16'/8'/4'`, `OBOE 8'`, `CLARINET 8'`) + `UPPER SUSTAIN`
   - **Lower Manual (49 keys, C2–C6)**: 6 tone levers (`TIBIA 8'/4'`, `DIAPASON 8'`, `STRING 8'/4'`, `HORN 8'`)
@@ -78,7 +84,9 @@ Based on system identification from hardware line-out recordings and a divider-b
   - **`BREAK`** (White button): When `RHYTHM` is ON, plays from Beat 1 only while Pedal or Lower Manual (`C2–C5`) keys are held and stops immediately on release
   - **`VARIATION`** (Black button): Enables pattern variation on supported rhythms (all patterns except `TANGO`, `BEGUINE`, `RHUMBA` per manual)
 - **Tone, Tempo Sync & GM MIDI Triggering**:
-  - `TONE` (Drums &larr; Flat &rarr; Cymbals tilt/balance), `VOLUME`, `TEMPO` (40–240 BPM) + external mode readout (`HOST TEMPO` / `HOST SYNC`), pinkish-red flashing **Tempo Lamp**, and `Analog Drift`
+  - `TONE`: Hardware-modeled asymmetric cut-only passive tone circuit (Left = high-frequency roll-off / Center = flat / Right = low-frequency cut)
+  - `VOLUME`: Calibrated linear B-taper range with hardware minimum floor; when embedded in **KE-310 Organ**, rhythm output is level-aligned and follows the organ `TOTAL VOLUME` knob (including Bus 3 `Rhythm Out`)
+  - `TEMPO`: **64.8–301.9 BPM** (analog RC beat-period taper) + external mode readout (`HOST TEMPO` / `HOST SYNC`), pinkish-red flashing **Tempo Lamp**, and `Analog Drift`
   - Sync modes: `Internal`, `Host Tempo` (follows DAW BPM with `RHYTHM`/`BREAK` or `START/STOP`), and `Host Sync` (follows DAW transport & PPQ)
   - GM Drum Map MIDI triggering (`Omni / Ch 1..16 / Off`; defaults to `Ch 10` inside `KE-310 Organ` and `Omni` in standalone `KE Rhythmbox`, plus 11 audition trigger pads in standalone)
 
@@ -126,11 +134,17 @@ Requirements: CMake >= 3.22, a C++20 compiler, Git, and internet access (to fetc
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 
-# Run all 34 Catch2 DSP & Plugin unit tests
+# Run all 49 Catch2 DSP & Plugin unit tests
 ctest --test-dir build --output-on-failure -V
 ```
 
 *(On Linux, pass `-G Ninja` if using Ninja; on macOS Universal builds, add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.)*
+
+---
+
+## Changelog / 更新履歴
+
+See [CHANGELOG.md](CHANGELOG.md) for detailed release notes (Japanese & English).
 
 ---
 
