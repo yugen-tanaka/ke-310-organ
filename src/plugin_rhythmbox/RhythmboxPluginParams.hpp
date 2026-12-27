@@ -3,6 +3,7 @@
 #pragma once
 
 #include "dsp/rhythmbox/RhythmboxEngine.hpp"
+#include "dsp/rhythmbox/RhythmboxKnobParams.hpp"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -125,9 +126,35 @@ inline void addRhythmboxParameters(std::vector<std::unique_ptr<juce::RangedAudio
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID(param_ids::rbSyncMode, 1), "Sync Mode", makeSyncModeChoices(), 1));
 
-    params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID(param_ids::rbBpm, 1), "Tempo (BPM)",
-        juce::NormalisableRange<float>(40.0f, 240.0f, 0.1f, 1.0f), 106.8f));
+    // exp54: linear beat-period RC taper spanning 64.8 .. 301.9 BPM
+    {
+        const double uiMin = ke310::rhythmbox::kTempoKnob.uiMinBpm;
+        const double uiMax = ke310::rhythmbox::kTempoKnob.uiMaxBpm;
+        const double tMax = ke310::rhythmbox::kTempoKnob.tMaxS;
+        const double tMin = ke310::rhythmbox::kTempoKnob.tMinS;
+        juce::NormalisableRange<float> bpmRange(
+            static_cast<float>(uiMin),
+            static_cast<float>(uiMax),
+            [uiMin, uiMax, tMax, tMin](float, float, float proportion) noexcept
+            {
+                const double u = std::clamp(static_cast<double>(proportion), 0.0, 1.0);
+                const double tBeat = tMax - (tMax - tMin) * u;
+                return static_cast<float>(std::clamp(60.0 / tBeat, uiMin, uiMax));
+            },
+            [uiMin, uiMax, tMax, tMin](float, float, float bpmVal) noexcept
+            {
+                const double b = std::clamp(static_cast<double>(bpmVal), uiMin, uiMax);
+                const double tBeat = 60.0 / b;
+                return static_cast<float>(std::clamp((tMax - tBeat) / (tMax - tMin), 0.0, 1.0));
+            },
+            [uiMin, uiMax](float, float, float bpmVal) noexcept
+            {
+                return static_cast<float>(std::clamp(std::round(static_cast<double>(bpmVal) * 10.0) * 0.1, uiMin, uiMax));
+            });
+        params.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID(param_ids::rbBpm, 1), "Tempo (BPM)",
+            bpmRange, static_cast<float>(ke310::rhythmbox::kTempoKnob.defaultBpm)));
+    }
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID(param_ids::rbVolume, 1), "Rhythm Volume",
@@ -242,7 +269,9 @@ struct CachedRhythmboxParams
         st.variation = b(variation);
         const int modeIdx = std::clamp(i(syncMode, 1), 0, 2);
         st.clockMode = static_cast<ke310::rhythmbox::ClockMode>(modeIdx);
-        st.bpm = std::clamp(d(bpm, 106.8), 40.0, 240.0);
+        st.bpm = std::clamp(d(bpm, ke310::rhythmbox::kTempoKnob.defaultBpm),
+                            ke310::rhythmbox::kTempoKnob.uiMinBpm,
+                            ke310::rhythmbox::kTempoKnob.uiMaxBpm);
         st.volume = std::clamp(d(volume, 0.85), 0.0, 1.0);
         st.tone = std::clamp(d(tone, 0.5), 0.0, 1.0);
         st.analogVariation = std::clamp(d(analogDrift, 1.0), 0.0, 1.5);

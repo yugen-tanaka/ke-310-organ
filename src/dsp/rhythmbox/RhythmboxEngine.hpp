@@ -3,6 +3,7 @@
 
 #include "../Biquad.hpp"
 #include "RhythmboxClock.hpp"
+#include "RhythmboxKnobParams.hpp"
 #include "RhythmboxParams.hpp"
 #include "RhythmboxVoices.hpp"
 
@@ -135,16 +136,33 @@ public:
             {
                 toneActive_ = false;
             }
+            else if (t < 0.5)
+            {
+                // exp55 T3 asymmetric cut-only: left half rolls off highs via master LP1
+                const double uLeft = (0.5 - t) * 2.0;
+                const double fcMax = std::min(20000.0, 0.45 * fs_);
+                const double fcMin = std::min(kToneKnobV2.minMasterLp1FcHz, fcMax);
+                const double fc = fcMax * std::pow(fcMin / fcMax, uLeft);
+                const ke310::dsp::FilterSectionSpec lpSpec{
+                    ke310::dsp::FilterType::LP1, fc, 0.70710678, 0.0};
+                toneLowFilter_.design(&lpSpec, 1u, 0.0, fs_);
+                toneHighFilter_.design(nullptr, 0u, 0.0, fs_);
+                if (!toneActive_)
+                {
+                    toneLowFilter_.reset();
+                    toneHighFilter_.reset();
+                }
+                toneActive_ = true;
+            }
             else
             {
-                const double tiltDb = kToneCircuit.maxTiltDb * ((t - 0.5) * 2.0);
-                // Literal q=0.707 matches Python BiquadCascade(tone_circuit) exact bypass/tilt parity
-                const ke310::dsp::FilterSectionSpec loSpec{
-                    ke310::dsp::FilterType::LowShelf, kToneCircuit.lowShelfHz, 0.707, -tiltDb};
-                const ke310::dsp::FilterSectionSpec hiSpec{
-                    ke310::dsp::FilterType::HighShelf, kToneCircuit.highShelfHz, 0.707, tiltDb};
-                toneLowFilter_.design(&loSpec, 1u, 0.0, fs_);
-                toneHighFilter_.design(&hiSpec, 1u, 0.0, fs_);
+                // exp55 T3 asymmetric cut-only: right half cuts lows/mids via master LowShelf
+                const double uRight = (t - 0.5) * 2.0;
+                const ke310::dsp::FilterSectionSpec lsSpec{
+                    ke310::dsp::FilterType::LowShelf, kToneKnobV2.maxLowShelfFcHz,
+                    kToneKnobV2.maxLowShelfQ, kToneKnobV2.maxLowShelfGainDb * uRight};
+                toneLowFilter_.design(&lsSpec, 1u, 0.0, fs_);
+                toneHighFilter_.design(nullptr, 0u, 0.0, fs_);
                 if (!toneActive_)
                 {
                     toneLowFilter_.reset();
@@ -678,28 +696,18 @@ private:
         accumulateVoice(claves_);
         accumulateVoice(cowBell_);
 
-        double gDrum = 1.0;
-        double gCym = 1.0;
-        const double t = std::clamp(state_.tone, 0.0, 1.0);
-        if (std::abs(t - 0.5) > 1e-6)
-        {
-            const double busDb = kToneCircuit.maxBusBalanceDb * ((t - 0.5) * 2.0);
-            gDrum = std::pow(10.0, -busDb / 20.0);
-            gCym = std::pow(10.0, busDb / 20.0);
-        }
-
+        // exp55 T3: cut-only master filter replaces symmetric bus balance boost/cut
         for (int i = 0; i < n; ++i)
         {
             const double cym = metalOut[static_cast<std::size_t>(i)] +
                                snareNoiseOut[static_cast<std::size_t>(i)] +
                                tambOut[static_cast<std::size_t>(i)];
-            out[i] = drumBus[static_cast<std::size_t>(i)] * gDrum + cym * gCym;
+            out[i] = drumBus[static_cast<std::size_t>(i)] + cym;
         }
 
         if (toneActive_)
         {
             toneLowFilter_.processInPlace(out, n);
-            toneHighFilter_.processInPlace(out, n);
         }
 
         if (railSagEnv_ > 1e-15)
@@ -711,7 +719,9 @@ private:
             railSagEnv_ = 0.0;
         }
 
-        const double vol = state_.volume;
+        // exp56 B-taper volume knob range (0.0 -> gMin, 1.0 -> 1.0)
+        const double uVol = std::clamp(state_.volume, 0.0, 1.0);
+        const double vol = kVolumeKnobV2.gMin + (1.0 - kVolumeKnobV2.gMin) * uVol;
         const double drive = kOutputSoftClipDrive;
         if (drive > 1e-6)
         {

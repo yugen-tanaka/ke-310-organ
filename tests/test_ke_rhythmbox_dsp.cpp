@@ -274,6 +274,48 @@ TEST_CASE("Rhythmbox DSP 2: Exact TONE center bypass and left/right tilt balance
     REQUIRE(rRight < rCenter - 4.0);
 }
 
+TEST_CASE("Rhythmbox DSP 9: V2 Tempo (exp54), Tone T3 cut-only (exp55), and Volume B-taper (exp56)", "[rhythmbox_dsp][v2]")
+{
+    // exp54: Hardware Tempo knob range & RC beat-period constants
+    REQUIRE(kTempoKnob.uiMinBpm == 64.8);
+    REQUIRE(kTempoKnob.uiMaxBpm == 301.9);
+    REQUIRE(kTempoKnob.tMaxS > kTempoKnob.tMinS);
+
+    // exp55 T3: Asymmetric cut-only response (Min cuts highs, Max cuts lows, zero boost)
+    constexpr double fs = 48000.0;
+    constexpr std::uint16_t rock1Mask = static_cast<std::uint16_t>(1u << static_cast<std::size_t>(PatternId::Rock1));
+    const auto yMin = renderPatternMono(fs, rock1Mask, false, 1.5, 106.8, 0.0, 0.0);
+    const auto yMid = renderPatternMono(fs, rock1Mask, false, 1.5, 106.8, 0.5, 0.0);
+    const auto yMax = renderPatternMono(fs, rock1Mask, false, 1.5, 106.8, 1.0, 0.0);
+
+    // Overall RMS at both extremes MUST be <= center (cut-only!)
+    const double rmsMin = computeRms(yMin.data(), yMin.size());
+    const double rmsMid = computeRms(yMid.data(), yMid.size());
+    const double rmsMax = computeRms(yMax.data(), yMax.size());
+    REQUIRE(rmsMin <= rmsMid * 1.01);
+    REQUIRE(rmsMax < rmsMid * 0.65);
+
+    // exp56: B-taper volume range (vol=0.0 -> gMin = 0.0424, vol=1.0 -> 1.0)
+    auto renderVol = [&](double vol)
+    {
+        RhythmboxEngine eng;
+        eng.prepare(fs);
+        RhythmboxState st;
+        st.enabled = false;
+        st.analogVariation = 0.0;
+        st.volume = vol;
+        eng.applyState(st);
+        eng.triggerVoice(VoiceId::BassDrum, 1.0);
+        std::vector<double> out(2048, 0.0);
+        eng.processBlock(out.data(), 2048);
+        return computeRms(out.data(), out.size());
+    };
+    const double rVol0 = renderVol(0.0);
+    const double rVol1 = renderVol(1.0);
+    REQUIRE(rVol0 / rVol1 > 0.035);
+    REQUIRE(rVol0 / rVol1 < 0.055);
+}
+
 TEST_CASE("Rhythmbox DSP 3: Single mode vs Wired-OR multi-pattern sequencing & deduplication", "[rhythmbox_dsp]")
 {
     constexpr double fs = 48000.0;

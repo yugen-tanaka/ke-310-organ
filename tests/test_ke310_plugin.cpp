@@ -253,12 +253,12 @@ TEST_CASE("Plugin 4. 28 Official Manual Registration Presets & XML state save/re
     REQUIRE(proc.getProgramName(0) == "01. Jazz No.1 (Slow Tempo)");
     REQUIRE(proc.getProgramName(27) == "28. Surf");
 
-    // Verify REPEAT RATE parameter range is restricted to [0.30, 0.80]
+    // Verify REPEAT RATE parameter range matches exp58 [0.0, 1.0]
     const auto* repParam = apvts.getParameter(param_ids::repeatRate);
     REQUIRE(repParam != nullptr);
     const auto& repRange = repParam->getNormalisableRange();
-    REQUIRE(repRange.start == Catch::Approx(0.30f).margin(1e-5f));
-    REQUIRE(repRange.end == Catch::Approx(0.80f).margin(1e-5f));
+    REQUIRE(repRange.start == Catch::Approx(0.0f).margin(1e-5f));
+    REQUIRE(repRange.end == Catch::Approx(1.0f).margin(1e-5f));
 
     // Customize user MIDI channels BEFORE cycling factory presets
     setParamUnnorm(apvts, param_ids::upperMidiCh, 6.0f);
@@ -901,4 +901,50 @@ TEST_CASE("Plugin 8. Embedded KE Rhythmbox START/STOP buttons & DAW Host Sync co
     startBtn.triggerHoldForTest(false);
 
     rawEditor.reset();
+}
+
+TEST_CASE("Plugin 9. Embedded Rhythmbox follows Total Volume on Main and Para-out Bus 3", "[plugin][rhythmbox][volume]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+
+    auto measureKickRms = [&](float outBusMode, float totalVol, int targetBus) -> float
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::upperTibia8, 0.0f);
+        setParamUnnorm(apvts, param_ids::organSilent, 1.0f);
+        setParamUnnorm(apvts, param_ids::rbOutputBus, outBusMode);
+        setParamUnnorm(apvts, param_ids::totalVolume, totalVol);
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(10, 36, 1.0f), 0);
+        proc.processBlock(buf, midi);
+        return busRms(proc, buf, targetBus);
+    };
+
+    // Mode 0: Main Mix (Bus 0) and Stationary Out (Bus 2) scale linearly with Total Volume
+    const float m0_full = measureKickRms(0.0f, 1.0f, 0);
+    const float m0_half = measureKickRms(0.0f, 0.5f, 0);
+    const float m0_zero = measureKickRms(0.0f, 0.0f, 0);
+    REQUIRE(m0_full > 0.01f);
+    REQUIRE(m0_half == Catch::Approx(0.5f * m0_full).margin(1e-3f));
+    REQUIRE(m0_zero < 1e-6f);
+
+    const float s0_full = measureKickRms(0.0f, 1.0f, 2);
+    const float s0_half = measureKickRms(0.0f, 0.5f, 2);
+    REQUIRE(s0_half == Catch::Approx(0.5f * s0_full).margin(1e-3f));
+
+    // Mode 2: Para-out Rhythm Out (Bus 3) isolated from Main/Stationary, still follows Total Volume
+    const float p2_full = measureKickRms(2.0f, 1.0f, 3);
+    const float p2_half = measureKickRms(2.0f, 0.5f, 3);
+    const float p2_zero = measureKickRms(2.0f, 0.0f, 3);
+    REQUIRE(p2_full > 0.01f);
+    REQUIRE(p2_full == Catch::Approx(m0_full).margin(1e-4f));
+    REQUIRE(p2_half == Catch::Approx(0.5f * p2_full).margin(1e-3f));
+    REQUIRE(p2_zero < 1e-6f);
+    REQUIRE(measureKickRms(2.0f, 1.0f, 0) < 1e-6f);
+    REQUIRE(measureKickRms(2.0f, 1.0f, 2) < 1e-6f);
 }

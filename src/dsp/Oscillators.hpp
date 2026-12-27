@@ -1,5 +1,5 @@
-// PolyBLEP staircase waveform synthesis, KE-310 TOS integer dividers,
-// stretched Pedal VCO, and triangle-wave Vibrato LFO with Delay ramp-up.
+// Bandlimited Chebyshev staircase oscillator (v2), PolyBLEP staircase (v1 presets),
+// KE-310 TOS integer dividers (exp02/exp64), independent Pedal VCO (exp02), and Vibrato LFO.
 #pragma once
 
 #include "KE310Params.hpp"
@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <numbers>
 
 namespace ke310::dsp
 {
@@ -87,10 +89,257 @@ inline double staircaseWave(double phase, double dt, const SourceParams& src, do
     return out;
 }
 
+// Bandlimited zero-aliasing synchronous-divider staircase table mirroring
+// research_v2/dsp_proto/oscillators.py::staircase_harmonic_complex & render_staircase_additive.
+class BandlimitedStaircaseTable
+{
+public:
+    static constexpr std::size_t kMaxHarmonics = 256;
+    static constexpr std::size_t kWaveTableSize = 2048;
+    static constexpr std::size_t kWaveTableStride = kWaveTableSize + 3; // [N-1, 0..N-1, 0, 1] guard points
+
+    void prepare(double f0Hz,
+                 const double* weights,
+                 std::size_t numWeights,
+                 double dutyBias,
+                 double timeSkewUs,
+                 double fs,
+                 double maxFreqHz = 19000.0) noexcept
+    {
+        const double nyq = std::min(maxFreqHz, 0.48 * fs);
+        const int maxH = std::clamp(static_cast<int>(std::floor(nyq / std::max(f0Hz, 1.0))), 1,
+                                    static_cast<int>(kMaxHarmonics));
+        maxH_ = static_cast<std::size_t>(maxH);
+        std::fill_n(re_.data(), maxH_, 0.0);
+        std::fill_n(im_.data(), maxH_, 0.0);
+
+        const double skewS = timeSkewUs * 1e-6;
+        hasAsym_ = (std::abs(dutyBias) > 1e-12) || (std::abs(skewS * f0Hz) > 1e-12);
+
+        if (!hasAsym_)
+        {
+            for (int h = 1; h <= maxH; ++h)
+            {
+                const unsigned tz = static_cast<unsigned>(__builtin_ctz(static_cast<unsigned>(h)));
+                const int m = h >> tz;
+                if (tz < numWeights)
+                {
+                    re_[static_cast<std::size_t>(h - 1)] = (4.0 / std::numbers::pi) * weights[tz] / static_cast<double>(m);
+                }
+            }
+        }
+        else
+        {
+            for (std::size_t k = 0; k < numWeights; ++k)
+            {
+                const double wk = weights[k];
+                if (std::abs(wk) < 1e-12)
+                {
+                    continue;
+                }
+                const int stride = 1 << static_cast<int>(k);
+                const double fk = static_cast<double>(stride) * f0Hz;
+                const double sgnK = (wk >= 0.0) ? 1.0 : -1.0;
+                const double dk = std::clamp(0.5 + sgnK * (dutyBias + skewS * fk), 0.05, 0.95);
+                const int maxR = maxH / stride;
+                for (int r = 1; r <= maxR; ++r)
+                {
+                    const int h = r * stride;
+                    const double ang = static_cast<double>(r) * std::numbers::pi * dk;
+                    const double amp = (4.0 / std::numbers::pi) * wk / static_cast<double>(r) * std::sin(ang);
+                    const double ph = -ang;
+                    const std::size_t hi = static_cast<std::size_t>(h - 1);
+                    re_[hi] += amp * std::cos(ph);
+                    im_[hi] += amp * std::sin(ph);
+                }
+            }
+        }
+
+        double sumSq = 0.0;
+        for (std::size_t i = 0; i < maxH_; ++i)
+        {
+            const double p = re_[i] * re_[i] + im_[i] * im_[i];
+            if (p < 1e-14)
+            {
+                re_[i] = 0.0;
+                im_[i] = 0.0;
+            }
+            else
+            {
+                sumSq += p;
+            }
+        }
+        rawSteadyRms_ = std::sqrt(0.5 * sumSq);
+    }
+
+    double evalChebyshev(double phaseRad, std::size_t maxHarmonicOverride = 0) const noexcept
+    {
+        const std::size_t lim = (maxHarmonicOverride > 0 && maxHarmonicOverride < maxH_) ? maxHarmonicOverride : maxH_;
+        if (lim == 0)
+        {
+            return 0.0;
+        }
+        const double s1 = std::sin(phaseRad);
+        const double twoC1 = 2.0 * std::cos(phaseRad);
+        double y = 0.0;
+
+        if (!hasAsym_)
+        {
+            double sPrev = 0.0; // sin(0)
+            double sCurr = s1;  // sin(phi)
+            for (std::size_t i = 0; i < lim; ++i)
+            {
+                y += re_[i] * sCurr;
+                const double sNext = twoC1 * sCurr - sPrev;
+                sPrev = sCurr;
+                sCurr = sNext;
+            }
+        }
+        else
+        {
+            double cPrev = 1.0;        // cos(0)
+            double sPrev = 0.0;        // sin(0)
+            double cCurr = 0.5 * twoC1; // cos(phi)
+            double sCurr = s1;         // sin(phi)
+            for (std::size_t i = 0; i < lim; ++i)
+            {
+                y += re_[i] * cCurr - im_[i] * sCurr;
+                const double cNext = twoC1 * cCurr - cPrev;
+                const double sNext = twoC1 * sCurr - sPrev;
+                cPrev = cCurr;
+                sPrev = sCurr;
+                cCurr = cNext;
+                sCurr = sNext;
+            }
+        }
+        return y;
+    }
+
+    // Synthesizes a 2048-point bandlimited periodic wavetable (with 3 guard points) via zero-alloc
+    // unnormalized radix-2 Cooley-Tukey inverse FFT. Exact match to evalChebyshev() at every grid point.
+    void fillWavetable(float* dstWithGuard,
+                       std::array<double, kWaveTableSize>& fftRe,
+                       std::array<double, kWaveTableSize>& fftIm) const noexcept
+    {
+        constexpr std::size_t N = kWaveTableSize;
+        fftRe.fill(0.0);
+        fftIm.fill(0.0);
+
+        const std::size_t lim = std::min(maxH_, (N / 2u) - 1u);
+        if (!hasAsym_)
+        {
+            for (std::size_t h = 1; h <= lim; ++h)
+            {
+                fftIm[h] = -re_[h - 1];
+            }
+        }
+        else
+        {
+            for (std::size_t h = 1; h <= lim; ++h)
+            {
+                fftRe[h] = re_[h - 1];
+                fftIm[h] = im_[h - 1];
+            }
+        }
+
+        // In-place bit-reversal permutation
+        for (std::size_t i = 1, j = 0; i < N; ++i)
+        {
+            std::size_t bit = N >> 1u;
+            for (; (j & bit) != 0u; bit >>= 1u)
+            {
+                j ^= bit;
+            }
+            j ^= bit;
+            if (i < j)
+            {
+                std::swap(fftRe[i], fftRe[j]);
+                std::swap(fftIm[i], fftIm[j]);
+            }
+        }
+
+        // In-place unnormalized inverse radix-2 butterflies (exp(+i 2pi k n / N))
+        for (std::size_t len = 2; len <= N; len <<= 1u)
+        {
+            const double ang = (2.0 * std::numbers::pi) / static_cast<double>(len);
+            const double wLenRe = std::cos(ang);
+            const double wLenIm = std::sin(ang);
+            const std::size_t half = len >> 1u;
+            for (std::size_t i = 0; i < N; i += len)
+            {
+                double wRe = 1.0;
+                double wIm = 0.0;
+                for (std::size_t k = 0; k < half; ++k)
+                {
+                    const std::size_t u = i + k;
+                    const std::size_t v = u + half;
+                    const double tRe = wRe * fftRe[v] - wIm * fftIm[v];
+                    const double tIm = wRe * fftIm[v] + wIm * fftRe[v];
+                    fftRe[v] = fftRe[u] - tRe;
+                    fftIm[v] = fftIm[u] - tIm;
+                    fftRe[u] += tRe;
+                    fftIm[u] += tIm;
+                    const double nwRe = wRe * wLenRe - wIm * wLenIm;
+                    wIm = wRe * wLenIm + wIm * wLenRe;
+                    wRe = nwRe;
+                }
+            }
+        }
+
+        dstWithGuard[0] = static_cast<float>(fftRe[N - 1]);
+        for (std::size_t j = 0; j < N; ++j)
+        {
+            dstWithGuard[j + 1] = static_cast<float>(fftRe[j]);
+        }
+        dstWithGuard[N + 1] = static_cast<float>(fftRe[0]);
+        dstWithGuard[N + 2] = static_cast<float>(fftRe[1]);
+    }
+
+    // Branchless O(1) 4-point Catmull-Rom cubic Hermite lookup for ph01 in [0, 1).
+    static double evalWavetableCubic(const float* tbl, double ph01) noexcept
+    {
+        const double pos = ph01 * static_cast<double>(kWaveTableSize);
+        const std::size_t iRaw = static_cast<std::size_t>(pos);
+        const double t = pos - static_cast<double>(iRaw);
+        const std::size_t i = iRaw & (kWaveTableSize - 1u);
+        const double y0 = static_cast<double>(tbl[i]);
+        const double y1 = static_cast<double>(tbl[i + 1]);
+        const double y2 = static_cast<double>(tbl[i + 2]);
+        const double y3 = static_cast<double>(tbl[i + 3]);
+        const double c0 = y1;
+        const double c1 = 0.5 * (y2 - y0);
+        const double c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        const double c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+        return ((c3 * t + c2) * t + c1) * t + c0;
+    }
+
+    std::size_t maxHarmonic() const noexcept { return maxH_; }
+    double re(std::size_t h1Based) const noexcept { return (h1Based >= 1 && h1Based <= maxH_) ? re_[h1Based - 1] : 0.0; }
+    double im(std::size_t h1Based) const noexcept { return (h1Based >= 1 && h1Based <= maxH_) ? im_[h1Based - 1] : 0.0; }
+    double amp(std::size_t h1Based) const noexcept
+    {
+        if (h1Based < 1 || h1Based > maxH_)
+        {
+            return 0.0;
+        }
+        const std::size_t idx = h1Based - 1;
+        return std::hypot(re_[idx], im_[idx]);
+    }
+    double rawSteadyRms() const noexcept { return rawSteadyRms_; }
+    bool hasAsymmetry() const noexcept { return hasAsym_; }
+
+private:
+    std::array<double, kMaxHarmonics> re_{};
+    std::array<double, kMaxHarmonics> im_{};
+    std::size_t maxH_ = 0;
+    bool hasAsym_ = false;
+    double rawSteadyRms_ = 0.0;
+};
+
 class TOSTuningTable
 {
 public:
-    void prepare(double a4Hz = kTuningParams.a4HzSession1, bool vintageTos = true) noexcept
+    void prepare(double a4Hz = kTuningParams.a4HzDefault, bool vintageTos = true) noexcept
     {
         a4Hz_ = a4Hz;
         vintageTos_ = vintageTos;
@@ -101,16 +350,9 @@ public:
             const double ideal = a4Hz_ * std::pow(2.0, static_cast<double>(pc - 9) / 12.0);
             if (vintageTos_)
             {
-                double raw = a4Hz_ * (divA / static_cast<double>(kTuningParams.tosDividers[static_cast<std::size_t>(pc)]));
-                while (raw < ideal * 0.75)
-                {
-                    raw *= 2.0;
-                }
-                while (raw > ideal * 1.45)
-                {
-                    raw *= 0.5;
-                }
-                pcFreqsOct4_[static_cast<std::size_t>(pc)] = raw;
+                const int rawDiv = kTuningParams.tosDividers[static_cast<std::size_t>(pc)];
+                const double normDiv = (pc == 0 && rawDiv < 300) ? static_cast<double>(rawDiv * 2) : static_cast<double>(rawDiv);
+                pcFreqsOct4_[static_cast<std::size_t>(pc)] = a4Hz_ * (divA / normDiv);
             }
             else
             {
@@ -122,15 +364,15 @@ public:
     double noteFreq(int midiNote) const noexcept
     {
         const int pc = ((midiNote % 12) + 12) % 12;
-        const int octDiff = ((midiNote - pc) / 12) - 5;
-        return pcFreqsOct4_[static_cast<std::size_t>(pc)] * std::pow(2.0, static_cast<double>(octDiff));
+        const int oct = ((midiNote - pc) / 12) - 1; // A4 (MIDI 69) -> oct 4
+        return pcFreqsOct4_[static_cast<std::size_t>(pc)] * std::pow(2.0, static_cast<double>(oct - 4));
     }
 
     double a4Hz() const noexcept { return a4Hz_; }
     bool vintageTos() const noexcept { return vintageTos_; }
 
 private:
-    double a4Hz_ = kTuningParams.a4HzSession1;
+    double a4Hz_ = kTuningParams.a4HzDefault;
     bool vintageTos_ = true;
     std::array<double, 12> pcFreqsOct4_{};
 };
@@ -182,15 +424,23 @@ public:
         return -1;
     }
 
-    double noteFreq(int midiNote) const noexcept
+    double noteFreq(int midiNote, int footageSemitones = 0) const noexcept
     {
-        const double f12Tet = a4Hz_ * std::pow(2.0, static_cast<double>(midiNote - 69) / 12.0);
+        const double f12Tet = a4Hz_ * std::pow(2.0, static_cast<double>(midiNote + footageSemitones - 69) / 12.0);
         if (!vintageStretch_)
         {
             return f12Tet;
         }
-        const double cents = kTuningParams.pedalVcoC2Cents
-                           + (static_cast<double>(midiNote - 36) / 12.0) * kTuningParams.pedalVcoStretchCentsPerOct;
+        double cents = 0.0;
+        if (midiNote >= 36 && midiNote <= 48)
+        {
+            cents = kTuningParams.pedalKeyCentsA440[static_cast<std::size_t>(midiNote - 36)];
+        }
+        else
+        {
+            cents = kTuningParams.pedalLinearInterceptCents
+                  + static_cast<double>(midiNote - 36) * kTuningParams.pedalLinearSlopeCentsPerSemi;
+        }
         return f12Tet * std::pow(2.0, cents / 1200.0);
     }
 

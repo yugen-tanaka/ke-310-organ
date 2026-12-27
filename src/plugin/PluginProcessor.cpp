@@ -189,11 +189,16 @@ void KE310AudioProcessor::renderChunk(int startSample,
             subHost.ppqPosition += static_cast<double>(n) * beatsPerSample;
         }
 
+        // Apply organ Total Volume + exp66 relative alignment before routing split
+        // so Main Mix (Bus 0), Stationary Out (Bus 2), and Para-out Rhythm Out (Bus 3) all track Total Volume.
+        const float rhythmMasterGain = static_cast<float>(
+            std::clamp(engine_.state().totalVolume, 0.0, 1.0) * dsp::kVolumeBalanceParams.rhythmToOrganTrimLin);
+
         for (int i = 0; i < n; ++i)
         {
             const std::size_t si = static_cast<std::size_t>(i);
             const float statVal = statScratch_[si];
-            const float rVal = static_cast<float>(rhythmMonoScratch_[si]);
+            const float rVal = static_cast<float>(rhythmMonoScratch_[si]) * rhythmMasterGain;
 
             if (rhythmOutputMode == 0)
             {

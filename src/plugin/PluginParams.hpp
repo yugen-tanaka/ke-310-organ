@@ -226,7 +226,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     addFloat(param_ids::upperSustainTime, "Upper Sustain Time", 0.0f, 1.0f, 0.45f);
     addFloat(param_ids::pedalSustainTime, "Pedal Sustain Time", 0.0f, 1.0f, 0.45f);
     addFloat(param_ids::percusDecay,      "Percus Decay",       0.0f, 1.0f, 0.25f);
-    addFloat(param_ids::repeatRate,       "Repeat / Wah Rate",  0.30f, 0.80f, 0.40f);
+    addFloat(param_ids::repeatRate,       "Repeat / Wah Rate",  0.0f, 1.0f, 0.50f);
     addFloat(param_ids::expression,       "Expression Pedal",   0.0f, 1.0f, 1.0f);
 
     // MIDI Routing (User-selectable per manual!)
@@ -257,7 +257,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     addBool(param_ids::tibiaBusLoadComp,       "Tibia Bus Loading",        true);
     addBool(param_ids::enableSubOctBleed,      "Pedal Sub-Octave Bleed",   true);
     addBool(param_ids::expressionLoudnessComp, "Expression Loudness Comp", true);
-    addFloat(param_ids::a4Hz,        "Master Tuning A4 (Hz)", 430.0f, 450.0f, 440.91f, 0.01f);
+    addFloat(param_ids::a4Hz,        "Master Tuning A4 (Hz)", 430.0f, 450.0f, static_cast<float>(dsp::kTuningParams.a4HzDefault), 0.01f);
     addFloat(param_ids::analogNoise, "Main Amp Noise Floor",  0.0f,   1.0f,   0.0f,    0.01f);
 
     // Embedded KE Rhythmbox parameters (default GM drum trigger channel = Ch 10)
