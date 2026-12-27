@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -100,7 +101,7 @@ struct KE310State
     double analogNoiseLevel = 0.0;
 };
 
-class KE310Engine
+class KE310EngineCore
 {
 public:
     static constexpr int kMaxSubBlock = 128;
@@ -958,8 +959,6 @@ private:
         }
         xtLinePool_.clear();
         bleedLinePool_.clear();
-        std::array<double, BandlimitedStaircaseTable::kWaveTableSize> fftRe{};
-        std::array<double, BandlimitedStaircaseTable::kWaveTableSize> fftIm{};
 
         const double dt = 1.0 / fs_;
         const double twoPi = 2.0 * std::numbers::pi;
@@ -987,7 +986,7 @@ private:
                 bool dummyReady = false;
                 prepareV2NoteCache(v, midi, scratchTable_, nc.h1Lin, nc.h0Mag, nc.steadyRms, nc.rawRms, nc.effMaxH, dummyReady);
                 float* wtDst = waveTablePool_.data() + cIdx * BandlimitedStaircaseTable::kWaveTableStride;
-                scratchTable_.fillWavetable(wtDst, fftRe, fftIm);
+                scratchTable_.fillWavetable(wtDst, fftRe_, fftIm_);
                 nc.blockIdx = findBlockIndex(v, midi);
                 const int soundMidi = midi + vs.footageSemitones;
                 nc.f0 = tos_.noteFreq(soundMidi);
@@ -2660,6 +2659,116 @@ private:
     std::vector<float> waveTablePool_{};
     std::vector<PrecomputedSineLine> xtLinePool_{};
     std::vector<PrecomputedSineLine> bleedLinePool_{};
+    std::array<double, BandlimitedStaircaseTable::kWaveTableSize> fftRe_{};
+    std::array<double, BandlimitedStaircaseTable::kWaveTableSize> fftIm_{};
+};
+
+// Thin heap-backed handle keeping sizeof(KE310Engine) == sizeof(void*) so stack
+// allocations in tests and hosts never overflow Windows' 1 MB default stack.
+// The core is allocated once in the constructor; processBlock/noteOn/noteOff/
+// applyState/reset remain strictly allocation-free and real-time safe.
+class KE310Engine
+{
+public:
+    static constexpr int kMaxSubBlock = KE310EngineCore::kMaxSubBlock;
+
+    KE310Engine() : core_(std::make_unique<KE310EngineCore>()) {}
+    ~KE310Engine() = default;
+    KE310Engine(KE310Engine&&) noexcept = default;
+    KE310Engine& operator=(KE310Engine&&) noexcept = default;
+    KE310Engine(const KE310Engine&) = delete;
+    KE310Engine& operator=(const KE310Engine&) = delete;
+
+    static int halfoctBlockId(int midiNote) noexcept
+    {
+        return KE310EngineCore::halfoctBlockId(midiNote);
+    }
+
+    void prepare(double sampleRate) { core_->prepare(sampleRate); }
+    void reset() noexcept { core_->reset(); }
+    void applyState(const KE310State& newState) noexcept { core_->applyState(newState); }
+    const KE310State& state() const noexcept { return core_->state(); }
+
+    int activeUpperNoteCount() const noexcept { return core_->activeUpperNoteCount(); }
+    int activeLowerNoteCount() const noexcept { return core_->activeLowerNoteCount(); }
+    int activePedalMidiNote() const noexcept { return core_->activePedalMidiNote(); }
+    bool isPedalHeld() const noexcept { return core_->isPedalHeld(); }
+    bool hasHeldLowerNoteInRange(int minMidi, int maxMidi) const noexcept
+    {
+        return core_->hasHeldLowerNoteInRange(minMidi, maxMidi);
+    }
+
+    void noteOn(Manual manual, int midiNote) noexcept { core_->noteOn(manual, midiNote); }
+    void noteOff(Manual manual, int midiNote) noexcept { core_->noteOff(manual, midiNote); }
+    void manualNotesOff(Manual manual) noexcept { core_->manualNotesOff(manual); }
+    void allNotesOff() noexcept { core_->allNotesOff(); }
+
+    void processBlock(int numSamples, double* mixOut, double* rotorOut, double* statOut) noexcept
+    {
+        core_->processBlock(numSamples, mixOut, rotorOut, statOut);
+    }
+    void processBlock(int numSamples, float* mixOut, float* rotorOut, float* statOut) noexcept
+    {
+        core_->processBlock(numSamples, mixOut, rotorOut, statOut);
+    }
+
+    double maxAllFilterPoleRadius() const noexcept { return core_->maxAllFilterPoleRadius(); }
+    std::size_t findBlockIndex(std::size_t voiceIdx, int midiNote) const noexcept
+    {
+        return core_->findBlockIndex(voiceIdx, midiNote);
+    }
+    const BiquadCascade<kMaxFilterSections>& upperLowerBlockFilter(std::size_t voiceIdx, int midiNote) const noexcept
+    {
+        return core_->upperLowerBlockFilter(voiceIdx, midiNote);
+    }
+    const BiquadCascade<kMaxFilterSections>& pedalBourdonFilter() const noexcept
+    {
+        return core_->pedalBourdonFilter();
+    }
+    const BiquadCascade<kMaxFilterSections>& pedalFluteFilter() const noexcept
+    {
+        return core_->pedalFluteFilter();
+    }
+    const BiquadCascade<kMaxFilterSections>& voiceFilter(VoiceId id) const noexcept
+    {
+        return core_->voiceFilter(id);
+    }
+    const BiquadCascade<kMaxFilterSections>& fixedPresetFilter(FixedPresetId id) const noexcept
+    {
+        return core_->fixedPresetFilter(id);
+    }
+    std::pair<BiquadCascade<2>, BiquadCascade<2>> makeMarimbaNoteFilters(double fBase) const noexcept
+    {
+        return core_->makeMarimbaNoteFilters(fBase);
+    }
+    const BiquadCascade<3>& wowBaseFilter() const noexcept { return core_->wowBaseFilter(); }
+    const BiquadCascade<2>& marimbaBusFilter() const noexcept { return core_->marimbaBusFilter(); }
+    const TOSTuningTable& tos() const noexcept { return core_->tos(); }
+    const PedalVCO& pedalVco() const noexcept { return core_->pedalVco(); }
+
+    static double repeatHzForParam(double repeatRate) noexcept
+    {
+        return KE310EngineCore::repeatHzForParam(repeatRate);
+    }
+    static double presetVolumeGainForParam(double presetVolume) noexcept
+    {
+        return KE310EngineCore::presetVolumeGainForParam(presetVolume);
+    }
+    static double lowerVolumeGainForParam(double lowerVolume) noexcept
+    {
+        return KE310EngineCore::lowerVolumeGainForParam(lowerVolume);
+    }
+    static double pedalVolumeGainForParam(double pedalVolume) noexcept
+    {
+        return KE310EngineCore::pedalVolumeGainForParam(pedalVolume);
+    }
+    static double percusDecayTauForParam(double percusDecay) noexcept
+    {
+        return KE310EngineCore::percusDecayTauForParam(percusDecay);
+    }
+
+private:
+    std::unique_ptr<KE310EngineCore> core_;
 };
 
 } // namespace ke310::dsp
