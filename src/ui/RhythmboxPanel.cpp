@@ -752,7 +752,7 @@ RhythmboxPanel::RhythmboxPanel(juce::AudioProcessorValueTreeState& apvts,
     bpmSlider_.textFromValueFunction = [](double v) { return juce::String(v, 1); };
     bpmSlider_.updateText();
     bpmSlider_.setDoubleClickReturnValue(true, 106.8);
-    bpmSlider_.setTooltip("Internal / Fallback Tempo (40 - 240 BPM)");
+    bpmSlider_.setTooltip("Internal / Fallback Tempo (64.8 - 301.9 BPM)");
 
     // Shared Multi-Pattern (Wired-OR) toggle
     multiPatternBtn_.setLookAndFeel(&lookAndFeel_);

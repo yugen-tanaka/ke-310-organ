@@ -17,7 +17,8 @@ enum class FilterType : int
     BP2,
     Peaking,
     LowShelf,
-    HighShelf
+    HighShelf,
+    Allpass1
 };
 
 struct FilterSectionSpec

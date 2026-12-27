@@ -140,12 +140,20 @@ TEST_CASE("1. Multirate filter stability (44.1 / 48 / 88.2 / 96 kHz)", "[dsp][st
     for (double sr : {44100.0, 48000.0, 88200.0, 96000.0})
     {
         eng.prepare(sr);
-        for (std::size_t v = 0; v < kNumVoices; ++v)
+        REQUIRE(eng.maxAllFilterPoleRadius() < 0.9999);
+        for (std::size_t v = 0; v < kNumUpperLowerVoices; ++v)
         {
-            const double r = eng.voiceFilter(static_cast<VoiceId>(v)).maxPoleRadius();
-            INFO("Voice " << kVoiceSpecs[v].name << " @ " << sr << " Hz pole_r=" << r);
-            REQUIRE(r < 0.9999);
+            const auto& vs = kUpperLowerVoiceSpecs[v];
+            for (std::size_t b = 0; b < vs.numBlocks; ++b)
+            {
+                const int midMidi = vs.blocks[b].blockId * 6 + 2;
+                const double r = eng.upperLowerBlockFilter(v, midMidi).maxPoleRadius();
+                INFO("Voice " << vs.name << " blk " << vs.blocks[b].blockId << " @ " << sr << " Hz pole_r=" << r);
+                REQUIRE(r < 0.9999);
+            }
         }
+        REQUIRE(eng.pedalBourdonFilter().maxPoleRadius() < 0.9999);
+        REQUIRE(eng.pedalFluteFilter().maxPoleRadius() < 0.9999);
         for (std::size_t p = 0; p < kNumFixedPresets; ++p)
         {
             const double r = eng.fixedPresetFilter(static_cast<FixedPresetId>(p)).maxPoleRadius();
@@ -168,15 +176,18 @@ TEST_CASE("2. TOS integer dividers and Pedal VCO octave stretch", "[dsp][tuning]
     KE310Engine eng;
     eng.prepare(48000.0);
 
-    // Vintage TOS A4 = 440.91 Hz, C4 / A4 = 602 / 506 * 0.5
-    REQUIRE(eng.tos().noteFreq(69) == Catch::Approx(440.91).epsilon(1e-6));
-    REQUIRE(eng.tos().noteFreq(60) == Catch::Approx(440.91 * (602.0 / 506.0) * 0.5).epsilon(1e-6));
+    // Vintage TOS (exp02 / exp64 verified): A4 = kTuningParams.a4HzDefault, C4 / A4 = 301 / 506 * 0.5
+    const double a4Def = kTuningParams.a4HzDefault;
+    REQUIRE(eng.tos().noteFreq(69) == Catch::Approx(a4Def).epsilon(1e-6));
+    REQUIRE(eng.tos().noteFreq(60) == Catch::Approx(a4Def * (301.0 / 506.0)).epsilon(1e-6));
 
-    // Pedal C2 (-7.77c) -> C3 (+0.77c) shows +8.54c octave stretch
+    // Pedal C2 (-9.615c) -> C3 (-1.078c) shows +8.537c octave stretch (exp02)
     const double fC2 = eng.pedalVco().noteFreq(36);
     const double fC3 = eng.pedalVco().noteFreq(48);
     const double stretchCents = 1200.0 * std::log2(fC3 / (2.0 * fC2));
-    REQUIRE(stretchCents == Catch::Approx(8.54).margin(0.02));
+    REQUIRE(stretchCents == Catch::Approx(kTuningParams.pedalOctaveStretchCents).margin(0.02));
+    REQUIRE(1200.0 * std::log2(fC2 / (440.0 * std::pow(2.0, -33.0 / 12.0))) == Catch::Approx(kTuningParams.pedalKeyCentsA440[0]).margin(0.01));
+    REQUIRE(1200.0 * std::log2(fC3 / (440.0 * std::pow(2.0, -21.0 / 12.0))) == Catch::Approx(kTuningParams.pedalKeyCentsA440[12]).margin(0.01));
 
     // Disabling vintage modes falls back cleanly to exact 12-TET
     KE310State st;
@@ -264,15 +275,15 @@ TEST_CASE("5. Piano takeover & 2-bus Ensemble routing", "[dsp][routing]")
     KE310Engine eng;
     eng.prepare(48000.0);
 
-    // Piano takeover decays Upper 8'/4' (Tibia 8') while keeping Tibia 16' sustained
+    // Piano takeover decays Upper 8'/4' (Tibia 8') while keeping Tibia 16' sustained (isolated via Rotor bus)
     KE310State st8;
     st8.upperTibia8 = true;
     st8.presetPiano = true;
     st8.presetVolume = 0.0;
     eng.applyState(st8);
     const auto out8 = renderEvents(eng, {{0.05, true, Manual::Upper, 60}, {2.20, false, Manual::Upper, 60}}, 2.3);
-    const double rStart = computeRms(out8.mix.data() + static_cast<int>(0.08 * 48000), static_cast<int>(0.12 * 48000));
-    const double rLate = computeRms(out8.mix.data() + static_cast<int>(1.60 * 48000), static_cast<int>(0.30 * 48000));
+    const double rStart = computeRms(out8.rotor.data() + static_cast<int>(0.08 * 48000), static_cast<int>(0.12 * 48000));
+    const double rLate = computeRms(out8.rotor.data() + static_cast<int>(1.60 * 48000), static_cast<int>(0.30 * 48000));
     REQUIRE(rLate < rStart * 0.15);
 
     eng.reset();
@@ -283,8 +294,8 @@ TEST_CASE("5. Piano takeover & 2-bus Ensemble routing", "[dsp][routing]")
     st16.presetVolume = 0.0;
     eng.applyState(st16);
     const auto out16 = renderEvents(eng, {{0.05, true, Manual::Upper, 60}, {2.20, false, Manual::Upper, 60}}, 2.3);
-    const double r16Start = computeRms(out16.mix.data() + static_cast<int>(0.08 * 48000), static_cast<int>(0.12 * 48000));
-    const double r16Late = computeRms(out16.mix.data() + static_cast<int>(1.60 * 48000), static_cast<int>(0.30 * 48000));
+    const double r16Start = computeRms(out16.rotor.data() + static_cast<int>(0.08 * 48000), static_cast<int>(0.12 * 48000));
+    const double r16Late = computeRms(out16.rotor.data() + static_cast<int>(1.60 * 48000), static_cast<int>(0.30 * 48000));
     REQUIRE(r16Late > r16Start * 0.85);
 
     // 2-bus Ensemble routing
@@ -869,7 +880,7 @@ TEST_CASE("12. Upper Preset circuit authenticity (clickless repeat, Vibrato canc
         st.organSilent = true;
         st.presetBanjo = !isMandolin;
         st.presetMandolin = isMandolin;
-        st.repeatRate = 0.55; // ~9.05 Hz -> period ~110.5 ms
+        st.repeatRate = 0.83; // exp58: ~9.03 Hz -> period ~110.7 ms
         st.presetVolume = 1.0;
         st.totalVolume = 0.85;
         eng.applyState(st);
@@ -1367,17 +1378,26 @@ TEST_CASE("14. Upper String 16' bypasses Upper Sustain & clickless live tone-tab
         REQUIRE(tail8 > 0.005);
 
         // Also stays sustained during key-hold under Piano takeover (matching UPPER TIBIA 16')
-        KE310Engine ePiano16;
+        KE310Engine ePiano16, ePianoOnly;
         ePiano16.prepare(fs);
+        ePianoOnly.prepare(fs);
         KE310State stP16;
         stP16.upperTibia8 = false;
         stP16.upperString16 = true;
         stP16.presetPiano = true;
         stP16.presetVolume = 0.0;
         ePiano16.applyState(stP16);
+        stP16.upperString16 = false;
+        ePianoOnly.applyState(stP16);
         const auto outP16 = renderEvents(ePiano16, {{0.05, true, Manual::Upper, 60}, {2.20, false, Manual::Upper, 60}}, 2.30);
-        const double rStart = computeRms(outP16.mix.data() + static_cast<std::size_t>(0.08 * fs), static_cast<std::size_t>(0.12 * fs));
-        const double rLate = computeRms(outP16.mix.data() + static_cast<std::size_t>(1.60 * fs), static_cast<std::size_t>(0.30 * fs));
+        const auto outPO = renderEvents(ePianoOnly, {{0.05, true, Manual::Upper, 60}, {2.20, false, Manual::Upper, 60}}, 2.30);
+        std::vector<double> str16Iso(outP16.mix.size());
+        for (std::size_t i = 0; i < str16Iso.size(); ++i)
+        {
+            str16Iso[i] = outP16.mix[i] - outPO.mix[i];
+        }
+        const double rStart = computeRms(str16Iso.data() + static_cast<std::size_t>(0.08 * fs), static_cast<std::size_t>(0.12 * fs));
+        const double rLate = computeRms(str16Iso.data() + static_cast<std::size_t>(1.60 * fs), static_cast<std::size_t>(0.30 * fs));
         REQUIRE(rStart > 0.005);
         REQUIRE(rLate > rStart * 0.85);
     }
@@ -1548,6 +1568,793 @@ TEST_CASE("14. Upper String 16' bypasses Upper Sustain & clickless live tone-tab
         REQUIRE(silentRms < 1e-6);
         REQUIRE(maxAbsDelta(sig, offSample - 16, offSample + 16) <= steadyDelta * 1.25);
         REQUIRE(maxAbsDelta(sig, onSample - 16, onSample + 16) <= steadyDelta * 1.25);
+    }
+}
+
+TEST_CASE("15. V2 Block-size invariance (1, 16, 64, 128, 512, 1024 samples)", "[dsp][v2][block]")
+{
+    auto renderWithBlock = [](int blockSize) -> std::vector<double>
+    {
+        KE310Engine eng;
+        eng.prepare(48000.0);
+        KE310State st;
+        st.upperTibia16 = true;
+        st.upperTibia8 = true;
+        st.upperTibia4 = true;
+        st.upperTibia2_23 = true;
+        st.upperString8 = true;
+        st.upperOboe8 = true;
+        st.lowerHorn8 = true;
+        st.pedalBourdon16 = true;
+        st.pedalMajorFlute8 = true;
+        st.pedalStringBass = true;
+        st.pedalSustain = true;
+        st.upperSustain = true;
+        st.vibrato = true;
+        st.reverb = 0.25;
+        st.enableKeyingTransients = true;
+        st.enableCrosstalk = true;
+        st.enableSubOctBleed = true;
+        st.enableKeyClickNoise = false;
+        st.enableIdleTosLeakage = false;
+        st.freeRunPhase = false;
+        eng.applyState(st);
+
+        constexpr int total = 16384;
+        eng.noteOn(Manual::Pedal, 36);
+        eng.noteOn(Manual::Lower, 48);
+        eng.noteOn(Manual::Upper, 60);
+        eng.noteOn(Manual::Upper, 72);
+
+        std::vector<double> mix(total), rot(total), stat(total);
+        int pos = 0;
+        while (pos < total)
+        {
+            if (pos == 8192)
+            {
+                eng.noteOff(Manual::Pedal, 36);
+                eng.noteOff(Manual::Upper, 60);
+            }
+            const int nextStop = (pos < 8192) ? 8192 : total;
+            const int n = std::min({blockSize, nextStop - pos, total - pos});
+            eng.processBlock(n, mix.data() + pos, rot.data() + pos, stat.data() + pos);
+            pos += n;
+        }
+        return mix;
+    };
+
+    const auto ref = renderWithBlock(128);
+    for (int bs : {1, 16, 64, 512, 1024})
+    {
+        const auto cmp = renderWithBlock(bs);
+        double maxDiff = 0.0;
+        for (std::size_t i = 0; i < ref.size(); ++i)
+        {
+            maxDiff = std::max(maxDiff, std::abs(cmp[i] - ref[i]));
+        }
+        INFO("V2 block size " << bs << " maxDiff vs 128 = " << maxDiff);
+        REQUIRE(maxDiff <= 1e-6);
+    }
+}
+
+void fftRadix2(std::vector<std::complex<double>>& a)
+{
+    const std::size_t n = a.size();
+    for (std::size_t i = 1, j = 0; i < n; ++i)
+    {
+        std::size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1)
+        {
+            j ^= bit;
+        }
+        j ^= bit;
+        if (i < j)
+        {
+            std::swap(a[i], a[j]);
+        }
+    }
+    for (std::size_t len = 2; len <= n; len <<= 1)
+    {
+        const double ang = -2.0 * std::numbers::pi / static_cast<double>(len);
+        const std::complex<double> wlen(std::cos(ang), std::sin(ang));
+        for (std::size_t i = 0; i < n; i += len)
+        {
+            std::complex<double> w(1.0, 0.0);
+            const std::size_t half = len >> 1;
+            for (std::size_t j = 0; j < half; ++j)
+            {
+                const auto u = a[i + j];
+                const auto v = a[i + j + half] * w;
+                a[i + j] = u + v;
+                a[i + j + half] = u - v;
+                w *= wlen;
+            }
+        }
+    }
+}
+
+double hzToErbNumber(double fHz) noexcept
+{
+    return 21.4 * std::log10(0.00437 * fHz + 1.0);
+}
+
+double erbNumberToHz(double erb) noexcept
+{
+    return (std::pow(10.0, erb / 21.4) - 1.0) / 0.00437;
+}
+
+std::array<double, 40> computeErbBandPower(const double* x, std::size_t n, double sr,
+                                           double fMin = 20.0, double fMax = 16000.0)
+{
+    std::array<double, 40> bands{};
+    if (n < 256)
+    {
+        return bands;
+    }
+    const double rms = computeRms(x, n) + 1e-12;
+    std::size_t nfft = 4096;
+    while (nfft < n && nfft < 65536)
+    {
+        nfft <<= 1;
+    }
+    const std::size_t useN = std::min(n, nfft);
+    std::vector<std::complex<double>> buf(nfft, std::complex<double>(0.0, 0.0));
+    const double invNm1 = (useN > 1) ? (1.0 / static_cast<double>(useN - 1)) : 1.0;
+    double winSum = 0.0;
+    for (std::size_t i = 0; i < useN; ++i)
+    {
+        const double w = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * static_cast<double>(i) * invNm1));
+        buf[i] = std::complex<double>((x[i] / rms) * w, 0.0);
+        winSum += w;
+    }
+    const double invWinSum = (winSum > 0.0) ? (1.0 / winSum) : 1.0;
+    for (std::size_t i = 0; i < useN; ++i)
+    {
+        buf[i] *= invWinSum;
+    }
+    fftRadix2(buf);
+
+    const std::size_t nBins = nfft / 2 + 1;
+    std::vector<double> pwr(nBins);
+    for (std::size_t k = 0; k < nBins; ++k)
+    {
+        pwr[k] = std::norm(buf[k]);
+    }
+
+    const double hi = std::min(fMax, 0.48 * sr);
+    const double eLo = hzToErbNumber(fMin);
+    const double eHi = hzToErbNumber(hi);
+    std::array<double, 42> centers{};
+    for (std::size_t i = 0; i < 42; ++i)
+    {
+        const double frac = static_cast<double>(i) / 41.0;
+        centers[i] = erbNumberToHz(eLo + frac * (eHi - eLo));
+    }
+
+    const double df = sr / static_cast<double>(nfft);
+    for (std::size_t b = 0; b < 40; ++b)
+    {
+        const double lo = centers[b];
+        const double c = centers[b + 1];
+        const double up = centers[b + 2];
+        const double d1 = std::max(c - lo, 1e-9);
+        const double d2 = std::max(up - c, 1e-9);
+        double wSum = 0.0;
+        double acc = 0.0;
+        const std::size_t kStart = static_cast<std::size_t>(std::max(0.0, std::floor(lo / df)));
+        const std::size_t kEnd = std::min(nBins - 1, static_cast<std::size_t>(std::ceil(up / df)));
+        for (std::size_t k = kStart; k <= kEnd; ++k)
+        {
+            const double f = static_cast<double>(k) * df;
+            const double w = std::max(0.0, std::min((f - lo) / d1, (up - f) / d2));
+            if (w > 0.0)
+            {
+                wSum += w;
+                acc += w * pwr[k];
+            }
+        }
+        bands[b] = (wSum > 0.0) ? (acc / wSum) : 0.0;
+    }
+    return bands;
+}
+
+double computeErbLsdDb(const std::array<double, 40>& refBands, const std::array<double, 40>& cmpBands,
+                       double floorBelowPeakDb = 60.0) noexcept
+{
+    double peakRef = 1e-18;
+    for (double v : refBands)
+    {
+        peakRef = std::max(peakRef, v);
+    }
+    const double floorVal = peakRef * std::pow(10.0, -floorBelowPeakDb / 10.0);
+    double sumSq = 0.0;
+    for (std::size_t b = 0; b < 40; ++b)
+    {
+        const double d = 10.0 * std::log10(std::max(refBands[b], floorVal) / std::max(cmpBands[b], floorVal));
+        sumSq += d * d;
+    }
+    return std::sqrt(sumSq / 40.0);
+}
+
+std::vector<double> computeRmsEnvelopeDb(const std::vector<double>& x, double sr,
+                                         double hopMs = 10.0, double winMs = 25.0)
+{
+    const std::size_t n = x.size();
+    const std::size_t win = std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(sr * winMs * 1e-3)));
+    const std::size_t hop = std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(sr * hopMs * 1e-3)));
+    std::vector<double> envDb;
+    if (n < win)
+    {
+        return envDb;
+    }
+    const double rmsAll = computeRms(x.data(), n) + 1e-12;
+    for (std::size_t pos = 0; pos + win <= n; pos += hop)
+    {
+        double sumSq = 0.0;
+        for (std::size_t i = 0; i < win; ++i)
+        {
+            const double v = x[pos + i] / rmsAll;
+            sumSq += v * v;
+        }
+        const double frRms = std::sqrt(sumSq / static_cast<double>(win));
+        envDb.push_back(20.0 * std::log10(std::max(frRms, 1e-6)));
+    }
+    return envDb;
+}
+
+double computeEnvRmseDb(const std::vector<double>& refEnvDb, const std::vector<double>& cmpEnvDb,
+                        double floorBelowPeakDb = 40.0) noexcept
+{
+    const std::size_t m = std::min(refEnvDb.size(), cmpEnvDb.size());
+    if (m < 3)
+    {
+        return 999.0;
+    }
+    double pk = -1e9;
+    for (std::size_t i = 0; i < m; ++i)
+    {
+        pk = std::max(pk, refEnvDb[i]);
+    }
+    const double thr = pk - floorBelowPeakDb;
+    double sumSq = 0.0;
+    std::size_t cnt = 0;
+    for (std::size_t i = 0; i < m; ++i)
+    {
+        if (refEnvDb[i] >= thr)
+        {
+            const double d = refEnvDb[i] - cmpEnvDb[i];
+            sumSq += d * d;
+            ++cnt;
+        }
+    }
+    return (cnt >= 3) ? std::sqrt(sumSq / static_cast<double>(cnt)) : 999.0;
+}
+
+TEST_CASE("16. V2 Multirate stability (zero NaN/Inf/denormals) across 44.1 / 48 / 88.2 / 96 kHz", "[dsp][v2][multirate]")
+{
+    auto enableSingleVoice = [](KE310State& st, VoiceId id)
+    {
+        st.upperTibia16 = st.upperTibia8 = st.upperTibia4 = st.upperTibia2_23 = false;
+        st.upperDiapason8 = st.upperString16 = st.upperString8 = st.upperString4 = false;
+        st.upperOboe8 = st.upperClarinet8 = false;
+        st.lowerTibia8 = st.lowerTibia4 = st.lowerDiapason8 = st.lowerString8 = st.lowerHorn8 = st.lowerString4 = false;
+        st.pedalBourdon16 = st.pedalMajorFlute8 = st.pedalStringBass = false;
+        switch (id)
+        {
+            case VoiceId::UpperTibia16:     st.upperTibia16 = true; break;
+            case VoiceId::UpperTibia8:      st.upperTibia8 = true; break;
+            case VoiceId::UpperTibia4:      st.upperTibia4 = true; break;
+            case VoiceId::UpperTibia2_23:   st.upperTibia2_23 = true; break;
+            case VoiceId::UpperDiapason8:   st.upperDiapason8 = true; break;
+            case VoiceId::UpperString16:    st.upperString16 = true; break;
+            case VoiceId::UpperString8:     st.upperString8 = true; break;
+            case VoiceId::UpperString4:     st.upperString4 = true; break;
+            case VoiceId::UpperOboe8:       st.upperOboe8 = true; break;
+            case VoiceId::UpperClarinet8:   st.upperClarinet8 = true; break;
+            case VoiceId::LowerTibia8:      st.lowerTibia8 = true; break;
+            case VoiceId::LowerTibia4:      st.lowerTibia4 = true; break;
+            case VoiceId::LowerDiapason8:   st.lowerDiapason8 = true; break;
+            case VoiceId::LowerString8:     st.lowerString8 = true; break;
+            case VoiceId::LowerHorn8:       st.lowerHorn8 = true; break;
+            case VoiceId::LowerString4:     st.lowerString4 = true; break;
+            case VoiceId::PedalBourdon16:   st.pedalBourdon16 = true; break;
+            case VoiceId::PedalMajorFlute8: st.pedalMajorFlute8 = true; break;
+            case VoiceId::PedalStringBass:  st.pedalStringBass = true; break;
+            case VoiceId::Count: break;
+        }
+    };
+
+    for (std::size_t v = 0; v < kNumVoices; ++v)
+    {
+        const auto vid = static_cast<VoiceId>(v);
+        const Manual man = (v < 10) ? Manual::Upper : ((v < 16) ? Manual::Lower : Manual::Pedal);
+        const int midi = (man == Manual::Upper) ? 60 : ((man == Manual::Lower) ? 48 : 36);
+
+        KE310State st;
+        enableSingleVoice(st, vid);
+        st.totalVolume = 1.0;
+        st.lowerVolume = 1.0;
+        st.pedalVolume = 1.0;
+        st.rawCalibrationGain = true;
+        st.freeRunPhase = false;
+
+        const double slStart = (vid == VoiceId::PedalStringBass) ? 0.02 : 0.10;
+        const double slEnd = (vid == VoiceId::PedalStringBass) ? 0.22 : 0.30;
+
+        auto renderAtSr = [&](double sr)
+        {
+            KE310Engine eng;
+            eng.prepare(sr);
+            eng.applyState(st);
+            return renderEvents(eng, {{0.01, true, man, midi}, {0.35, false, man, midi}}, 0.55, sr, 128);
+        };
+
+        const auto refOut = renderAtSr(48000.0);
+        const std::size_t refS0 = static_cast<std::size_t>(std::llround(slStart * 48000.0));
+        const std::size_t refS1 = static_cast<std::size_t>(std::llround(slEnd * 48000.0));
+        const auto refErb = computeErbBandPower(refOut.mix.data() + refS0, refS1 - refS0, 48000.0, 20.0, 16000.0);
+        const auto refEnvDb = computeRmsEnvelopeDb(refOut.mix, 48000.0, 10.0, 25.0);
+
+        for (double sr : {44100.0, 48000.0, 88200.0, 96000.0})
+        {
+            const auto out = (sr == 48000.0) ? refOut : renderAtSr(sr);
+            int badCount = 0;
+            double maxAbs = 0.0;
+            for (double x : out.mix)
+            {
+                if (!std::isfinite(x) || std::fpclassify(x) == FP_SUBNORMAL)
+                {
+                    ++badCount;
+                }
+                maxAbs = std::max(maxAbs, std::abs(x));
+            }
+            const std::size_t s0 = static_cast<std::size_t>(std::llround(slStart * sr));
+            const std::size_t s1 = static_cast<std::size_t>(std::llround(slEnd * sr));
+            const auto cmpErb = computeErbBandPower(out.mix.data() + s0, s1 - s0, sr, 20.0, 16000.0);
+            const auto cmpEnvDb = computeRmsEnvelopeDb(out.mix, sr, 10.0, 25.0);
+            const double erbLsdDb = computeErbLsdDb(refErb, cmpErb, 60.0);
+            const double envRmseDb = computeEnvRmseDb(refEnvDb, cmpEnvDb, 40.0);
+            INFO("VoiceIdx=" << v << " @ " << sr << " Hz bad=" << badCount << " maxAbs=" << maxAbs
+                 << " ERB-LSD=" << erbLsdDb << " dB EnvRMSE=" << envRmseDb << " dB");
+            REQUIRE(badCount == 0);
+            REQUIRE(maxAbs > 1e-3);
+            REQUIRE(maxAbs < 4.0);
+            REQUIRE(erbLsdDb <= 0.25);
+            REQUIRE(envRmseDb <= 0.10);
+        }
+    }
+}
+
+TEST_CASE("17. V2 Pedal Sustain RC+v_th concave decay, String Bass ODE darkening & 16' bleed", "[dsp][v2][pedal]")
+{
+    constexpr double fs = 48000.0;
+
+    // 1) Pedal Sustain RC+v_th concave decay (tau_late < tau_early in dB)
+    PedalSustainEnvV2 sEnv;
+    sEnv.reset();
+    for (int i = 0; i < 4800; ++i)
+    {
+        sEnv.step(true, true, 0.5, fs, kPedalSustainV2.tauAttackMs);
+    }
+    const double v0 = sEnv.currentGain(true);
+    REQUIRE(v0 > 0.99);
+    std::vector<double> relDb;
+    for (int i = 0; i < static_cast<int>(1.0 * fs); ++i)
+    {
+        relDb.push_back(20.0 * std::log10(std::max(sEnv.step(false, true, 0.5, fs, kPedalSustainV2.tauAttackMs), 1e-9)));
+    }
+    const double dropEarly = relDb[static_cast<std::size_t>(0.10 * fs)] - relDb[static_cast<std::size_t>(0.30 * fs)];
+    const double dropLate = relDb[static_cast<std::size_t>(0.60 * fs)] - relDb[static_cast<std::size_t>(0.80 * fs)];
+    REQUIRE(dropLate > dropEarly); // Concave-down in dB due to Vbe cutoff threshold v_th
+
+    // 2) String Bass ODE: harmonic darkening (H3 decays faster than H1) & 16' bleed toggle
+    auto renderSb = [&](bool bleedOn)
+    {
+        KE310Engine eng;
+        eng.prepare(fs);
+        KE310State st;
+        st.upperTibia8 = false;
+        st.pedalStringBass = true;
+        st.pedalVolume = 1.0;
+        st.totalVolume = 1.0;
+        st.rawCalibrationGain = true;
+        st.freeRunPhase = false;
+        st.enableSubOctBleed = bleedOn;
+        eng.applyState(st);
+        return renderEvents(eng, {{0.0, true, Manual::Pedal, 36}}, 0.90, fs, 128);
+    };
+
+    const auto sbWithBleed = renderSb(true);
+    const auto sbNoBleed = renderSb(false);
+    const double f0 = 440.0 * std::pow(2.0, -33.0 / 12.0) * std::pow(2.0, kTuningParams.pedalKeyCentsA440[0] / 1200.0);
+    const double h1Early = goertzelDb(sbWithBleed.mix.data() + static_cast<int>(0.05 * fs), static_cast<int>(0.12 * fs), fs, f0);
+    const double h3Early = goertzelDb(sbWithBleed.mix.data() + static_cast<int>(0.05 * fs), static_cast<int>(0.12 * fs), fs, 3.0 * f0);
+    const double h1Late = goertzelDb(sbWithBleed.mix.data() + static_cast<int>(0.50 * fs), static_cast<int>(0.12 * fs), fs, f0);
+    const double h3Late = goertzelDb(sbWithBleed.mix.data() + static_cast<int>(0.50 * fs), static_cast<int>(0.12 * fs), fs, 3.0 * f0);
+    REQUIRE((h1Late - h3Late) > (h1Early - h3Early) + 2.0);
+
+    double bleedDiff = 0.0;
+    for (std::size_t i = 0; i < sbWithBleed.mix.size(); ++i)
+    {
+        bleedDiff = std::max(bleedDiff, std::abs(sbWithBleed.mix[i] - sbNoBleed.mix[i]));
+    }
+    REQUIRE(bleedDiff > 1e-4);
+
+    // 3) Clickless String Bass legato low-note takeover, legato release return, and rapid tail re-strike
+    for (bool sustOn : {false, true})
+    {
+        KE310Engine eng;
+        eng.prepare(fs);
+        KE310State st;
+        st.upperTibia8 = false;
+        st.pedalStringBass = true;
+        st.pedalSustain = sustOn;
+        st.pedalSustainTime = 0.50;
+        st.pedalVolume = 1.0;
+        st.totalVolume = 0.85;
+        st.freeRunPhase = true;
+        eng.applyState(st);
+
+        const std::vector<TimedEvent> evs = {
+            {0.05, true, Manual::Pedal, 40},  // E2
+            {0.20, true, Manual::Pedal, 36},  // legato low-note takeover -> C2
+            {0.35, false, Manual::Pedal, 36}, // legato release return -> E2
+            {0.45, false, Manual::Pedal, 40}, // release into tail
+            {0.48, true, Manual::Pedal, 38},  // rapid re-strike D2 during active tail
+            {0.65, false, Manual::Pedal, 38},
+        };
+        const auto res = renderEvents(eng, evs, 0.80, fs, 128);
+        for (double tCheck : {0.20, 0.35, 0.48})
+        {
+            const std::size_t idx = static_cast<std::size_t>(std::llround(tCheck * fs));
+            double maxDy = 0.0;
+            for (std::size_t k = idx - 5; k < idx + 20; ++k)
+            {
+                maxDy = std::max(maxDy, std::abs(res.mix[k + 1] - res.mix[k]));
+            }
+            INFO("String Bass sustain=" << sustOn << " @t=" << tCheck << "s max|dy|=" << maxDy);
+            REQUIRE(maxDy < 0.005);
+        }
+        // Verify rapid re-strike still re-attacks strongly above decayed tail
+        const double preRms = computeRms(res.mix.data() + static_cast<int>(0.460 * fs), static_cast<int>(0.020 * fs));
+        const double postRms = computeRms(res.mix.data() + static_cast<int>(0.485 * fs), static_cast<int>(0.060 * fs));
+        REQUIRE(postRms > preRms * 1.3);
+    }
+}
+
+TEST_CASE("18. V2 Idle TOS clock leakage is opt-in and silent by default (exp53)", "[dsp][v2][leakage]")
+{
+    static_assert(kIdleLeakUpperRotor.defaultActive == false);
+    static_assert(kIdleLeakUpperStationary.defaultActive == false);
+    static_assert(kIdleLeakLowerRotor.defaultActive == false);
+    static_assert(kIdleLeakLowerStationary.defaultActive == false);
+    static_assert(kIdleLeakPedalLineout.defaultActive == false);
+
+    KE310State defSt;
+    REQUIRE_FALSE(defSt.enableIdleTosLeakage);
+
+    KE310Engine eng;
+    eng.prepare(48000.0);
+    eng.applyState(defSt);
+    std::vector<double> mix(4096), r(4096), s(4096);
+    eng.processBlock(4096, mix.data(), r.data(), s.data());
+    REQUIRE(computeRms(mix.data(), 4096) < 1e-11);
+
+    defSt.enableIdleTosLeakage = true;
+    eng.applyState(defSt);
+    eng.processBlock(4096, mix.data(), r.data(), s.data());
+    const double leakRms = computeRms(mix.data(), 4096);
+    const double leakDb = 20.0 * std::log10(leakRms);
+    REQUIRE(leakDb > -120.0);
+    REQUIRE(leakDb < -70.0);
+}
+
+TEST_CASE("19. V2 Preset knob ranges match exp58, exp59, and exp60", "[dsp][v2][knobs]")
+{
+    // exp58: Repeat Speed linear Hz taper 3.591 .. 10.149 Hz
+    REQUIRE(KE310Engine::repeatHzForParam(0.0) == Catch::Approx(3.591).margin(1e-3));
+    REQUIRE(KE310Engine::repeatHzForParam(0.5) == Catch::Approx(6.870).margin(1e-3));
+    REQUIRE(KE310Engine::repeatHzForParam(1.0) == Catch::Approx(10.149).margin(1e-3));
+
+    // exp59: Preset Volume -7.28 .. 0.0 dB trim (gMin = 0.43276)
+    REQUIRE(KE310Engine::presetVolumeGainForParam(0.0) == Catch::Approx(0.43276).margin(1e-4));
+    REQUIRE(KE310Engine::presetVolumeGainForParam(1.0) == Catch::Approx(1.0).margin(1e-6));
+
+    // exp60: Percus Decay power-law A-taper 52.46 .. 239.46 ms (mid 88.27 ms)
+    REQUIRE(KE310Engine::percusDecayTauForParam(0.0) * 1000.0 == Catch::Approx(52.46).margin(0.05));
+    REQUIRE(KE310Engine::percusDecayTauForParam(0.5) * 1000.0 == Catch::Approx(88.27).margin(0.05));
+    REQUIRE(KE310Engine::percusDecayTauForParam(1.0) * 1000.0 == Catch::Approx(239.46).margin(0.05));
+}
+
+TEST_CASE("20. Hardware Lower/Pedal Volume non-mute floor & Pedal String Bass runtime trim (exp66)", "[dsp][v2][volume]")
+{
+    constexpr double fs = 48000.0;
+
+    // 1) LowerTibia8 at lowerVolume = 0.0 vs 1.0 matches hardware non-mute floor (~-28.2 dB)
+    auto renderLower = [&](double lv)
+    {
+        KE310Engine eng;
+        eng.prepare(fs);
+        KE310State st;
+        st.upperTibia8 = false;
+        st.lowerTibia8 = true;
+        st.lowerVolume = lv;
+        st.totalVolume = 1.0;
+        st.freeRunPhase = false;
+        eng.applyState(st);
+        return renderEvents(eng, {{0.0, true, Manual::Lower, 57}}, 0.30, fs, 128);
+    };
+    const auto lo0 = renderLower(0.0);
+    const auto lo1 = renderLower(1.0);
+    const double lo0Rms = computeRms(lo0.mix.data() + static_cast<int>(0.10 * fs), static_cast<int>(0.15 * fs));
+    const double lo1Rms = computeRms(lo1.mix.data() + static_cast<int>(0.10 * fs), static_cast<int>(0.15 * fs));
+    REQUIRE(lo0Rms > 1e-4); // Non-mute at 0.0
+    const double loDiffDb = 20.0 * std::log10(lo0Rms / lo1Rms);
+    const double loExpDb = 20.0 * std::log10(kVolumeBalanceParams.lowerVolGMin);
+    REQUIRE(loDiffDb == Catch::Approx(loExpDb).margin(0.05));
+
+    // 2) PedalMajorFlute8 at pedalVolume = 0.0 vs 1.0 matches hardware -7.00 dB non-mute floor
+    auto renderPedal = [&](double pv)
+    {
+        KE310Engine eng;
+        eng.prepare(fs);
+        KE310State st;
+        st.upperTibia8 = false;
+        st.pedalMajorFlute8 = true;
+        st.pedalVolume = pv;
+        st.totalVolume = 1.0;
+        st.freeRunPhase = false;
+        eng.applyState(st);
+        return renderEvents(eng, {{0.0, true, Manual::Pedal, 48}}, 0.30, fs, 128);
+    };
+    const auto p0 = renderPedal(0.0);
+    const auto p1 = renderPedal(1.0);
+    const double p0Rms = computeRms(p0.mix.data() + static_cast<int>(0.10 * fs), static_cast<int>(0.15 * fs));
+    const double p1Rms = computeRms(p1.mix.data() + static_cast<int>(0.10 * fs), static_cast<int>(0.15 * fs));
+    REQUIRE(p0Rms > 1e-3); // Non-mute at 0.0
+    const double pDiffDb = 20.0 * std::log10(p0Rms / p1Rms);
+    const double pExpDb = 20.0 * std::log10(kVolumeBalanceParams.pedalVolGMin);
+    REQUIRE(pDiffDb == Catch::Approx(pExpDb).margin(0.05));
+    REQUIRE(pDiffDb == Catch::Approx(-7.00).margin(0.10));
+
+    // 3) PedalStringBass runtime trim applies ONLY when rawCalibrationGain == false
+    auto renderSbMode = [&](bool rawCal)
+    {
+        KE310Engine eng;
+        eng.prepare(fs);
+        KE310State st;
+        st.upperTibia8 = false;
+        st.pedalStringBass = true;
+        st.pedalVolume = 1.0;
+        st.totalVolume = 1.0;
+        st.rawCalibrationGain = rawCal;
+        st.freeRunPhase = false;
+        eng.applyState(st);
+        return renderEvents(eng, {{0.0, true, Manual::Pedal, 36}}, 0.30, fs, 128);
+    };
+    const auto sbRuntime = renderSbMode(false);
+    const auto sbCal = renderSbMode(true);
+    const double sbRunRms = computeRms(sbRuntime.mix.data() + static_cast<int>(0.02 * fs), static_cast<int>(0.20 * fs));
+    const double sbCalRms = computeRms(sbCal.mix.data() + static_cast<int>(0.02 * fs), static_cast<int>(0.20 * fs));
+    const double sbRatioDb = 20.0 * std::log10(sbRunRms / sbCalRms);
+    const double sbExpectedDb = 20.0 * std::log10(0.5 * kVolumeBalanceParams.pedalStringBassRuntimeTrimLin);
+    REQUIRE(sbRatioDb == Catch::Approx(sbExpectedDb).margin(0.05));
+}
+
+TEST_CASE("21. Clickless Upper/Lower/Pedal re-strike keying transients (exp67)", "[dsp][v2][transients]")
+{
+    constexpr double fs = 48000.0;
+    auto db = [](double v) noexcept { return 20.0 * std::log10(std::max(v, 1e-12)); };
+    auto maxAbsRange = [](const std::vector<double>& a, const std::vector<double>& b, double t0, double t1) noexcept
+    {
+        const std::size_t i0 = static_cast<std::size_t>(std::max(0.0, t0 * fs));
+        const std::size_t i1 = std::min(a.size(), static_cast<std::size_t>(t1 * fs));
+        double mx = 0.0;
+        for (std::size_t i = i0; i < i1; ++i)
+        {
+            mx = std::max(mx, std::abs(a[i] - b[i]));
+        }
+        return mx;
+    };
+
+    struct CaseSpec
+    {
+        const char* name;
+        bool isOboe;
+        bool isDiap;
+        bool isStr4;
+        bool isTib8;
+    };
+    const std::array<CaseSpec, 4> cases = {{
+        {"UpperOboe8", true, false, false, false},
+        {"UpperDiapason8", false, true, false, false},
+        {"UpperString4", false, false, true, false},
+        {"UpperTibia8", false, false, false, true},
+    }};
+
+    for (const auto& c : cases)
+    {
+        for (int midi : {60, 72})
+        {
+            for (double gapS : {0.015, 0.050, 0.060})
+            {
+                const bool sustOn = (gapS == 0.060);
+                const double t2 = 0.12 + gapS;
+                const double dur = t2 + 0.16;
+                const std::vector<TimedEvent> evs = {
+                    {0.02, true, Manual::Upper, midi},
+                    {0.12, false, Manual::Upper, midi},
+                    {t2, true, Manual::Upper, midi},
+                    {t2 + 0.12, false, Manual::Upper, midi},
+                };
+
+                auto render = [&](bool ktOn)
+                {
+                    KE310Engine eng;
+                    eng.prepare(fs);
+                    KE310State st;
+                    st.upperTibia8 = c.isTib8;
+                    st.upperOboe8 = c.isOboe;
+                    st.upperDiapason8 = c.isDiap;
+                    st.upperString4 = c.isStr4;
+                    st.upperSustain = sustOn;
+                    st.upperSustainTime = 0.50;
+                    st.enableKeyingTransients = ktOn;
+                    st.freeRunPhase = false;
+                    st.totalVolume = 0.85;
+                    eng.applyState(st);
+                    return renderEvents(eng, evs, dur, fs, 128);
+                };
+
+                const auto yOn = render(true);
+                const auto yOff = render(false);
+                double stPk = 0.0;
+                for (std::size_t i = static_cast<std::size_t>(0.06 * fs); i < static_cast<std::size_t>(0.11 * fs); ++i)
+                {
+                    stPk = std::max(stPk, std::abs(yOff.mix[i]));
+                }
+                const double firstKtDb = db(maxAbsRange(yOn.mix, yOff.mix, 0.019, 0.055) / std::max(stPk, 1e-12));
+                const double restrikeKtDb = db(maxAbsRange(yOn.mix, yOff.mix, t2 - 0.001, t2 + 0.030) / std::max(stPk, 1e-12));
+
+                INFO(c.name << " midi=" << midi << " gap=" << gapS << " sust=" << sustOn
+                            << " first=" << firstKtDb << " dB restrike=" << restrikeKtDb << " dB");
+                REQUIRE(restrikeKtDb <= firstKtDb + 1.0);
+                if (c.isOboe)
+                {
+                    REQUIRE(restrikeKtDb < -30.0);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("22. Bandlimited wavetable accuracy & dense glissando realtime budget (exp68)", "[dsp][v2][perf]")
+{
+    constexpr double fs = 48000.0;
+
+    // 1) Radix-2 IFFT 2048-point cubic Hermite wavetable matches evalChebyshev across pitches & skew
+    const double wSym[2] = {1.0, 0.70292};
+    std::array<double, BandlimitedStaircaseTable::kWaveTableSize> fftRe{};
+    std::array<double, BandlimitedStaircaseTable::kWaveTableSize> fftIm{};
+    std::vector<float> wt(BandlimitedStaircaseTable::kWaveTableStride);
+    BandlimitedStaircaseTable tbl;
+
+    for (double skewUs : {0.0, 7.91})
+    {
+        for (double f0 : {65.406, 261.626, 1046.502, 4186.009})
+        {
+            tbl.prepare(f0, wSym, 2, 0.0, skewUs, fs, 19000.0);
+            tbl.fillWavetable(wt.data(), fftRe, fftIm);
+
+            // Exact integer grid-point parity (verifies radix-2 IFFT sign & phase)
+            double maxGridErr = 0.0;
+            for (std::size_t j = 0; j < BandlimitedStaircaseTable::kWaveTableSize; ++j)
+            {
+                const double ph = static_cast<double>(j) / static_cast<double>(BandlimitedStaircaseTable::kWaveTableSize);
+                const double ref = tbl.evalChebyshev(2.0 * std::numbers::pi * ph);
+                const double got = static_cast<double>(wt[j + 1]);
+                maxGridErr = std::max(maxGridErr, std::abs(got - ref));
+            }
+            INFO("grid f0=" << f0 << " skewUs=" << skewUs << " maxGridErr=" << maxGridErr);
+            REQUIRE(maxGridErr <= 1e-6);
+
+            // Arbitrary non-grid cubic Hermite accuracy
+            double errSq = 0.0;
+            double refSq = 0.0;
+            for (int i = 0; i < 4096; ++i)
+            {
+                const double ph = wrap01(static_cast<double>(i) * 0.371234567);
+                const double ref = tbl.evalChebyshev(2.0 * std::numbers::pi * ph);
+                const double got = BandlimitedStaircaseTable::evalWavetableCubic(wt.data(), ph);
+                const double d = got - ref;
+                errSq += d * d;
+                refSq += ref * ref;
+            }
+            const double nrms = std::sqrt(errSq / std::max(refSq, 1e-24));
+            const double thr = (f0 < 150.0) ? 2.0e-4 : 3.2e-5; // SNR >= 74 dB @ C2 (maxH=256), >= 90 dB @ >= C4
+            INFO("f0=" << f0 << " skewUs=" << skewUs << " nRMS=" << nrms << " thr=" << thr);
+            REQUIRE(nrms <= thr);
+        }
+    }
+
+    // 2) User's exact 8-tab OBOE 8 / STRING 4 dense palm glissando + RH 4-note chord stays far under buffer budget
+    for (bool useString4 : {false, true})
+    {
+        KE310Engine eng;
+        eng.prepare(fs);
+        KE310State st;
+        st.upperTibia16 = true;
+        st.upperTibia8 = true;
+        st.upperTibia4 = true;
+        st.upperTibia2_23 = true;
+        st.upperString16 = true;
+        st.upperString8 = true;
+        st.upperDiapason8 = true;
+        st.upperOboe8 = !useString4;
+        st.upperString4 = useString4;
+        st.freeRunPhase = true;
+        eng.applyState(st);
+
+        std::vector<TimedEvent> evs = {
+            {0.0, true, Manual::Upper, 84},
+            {0.0, true, Manual::Upper, 88},
+            {0.0, true, Manual::Upper, 91},
+            {0.0, true, Manual::Upper, 95},
+        };
+        double t = 0.02;
+        std::vector<int> sweep;
+        for (int m = 48; m <= 79; ++m) sweep.push_back(m);
+        for (int m = 79; m >= 48; --m) sweep.push_back(m);
+        for (std::size_t i = 0; i + 2 < sweep.size(); ++i)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                evs.push_back({t, true, Manual::Upper, sweep[i + static_cast<std::size_t>(k)]});
+                evs.push_back({t + 0.045, false, Manual::Upper, sweep[i + static_cast<std::size_t>(k)]});
+            }
+            t += 0.025;
+        }
+        std::stable_sort(evs.begin(), evs.end(),
+                         [](const TimedEvent& a, const TimedEvent& b) { return a.timeS < b.timeS; });
+
+        const double dur = t + 0.10;
+        const int totalSamples = static_cast<int>(std::llround(dur * fs));
+        constexpr int kBlk = 128;
+        std::vector<double> mix(kBlk), r(kBlk), s(kBlk);
+        std::vector<double> blkMs;
+        blkMs.reserve(static_cast<std::size_t>(totalSamples / kBlk + 4));
+        std::size_t evIdx = 0;
+        int pos = 0;
+        double wallMs = 0.0;
+        while (pos < totalSamples)
+        {
+            const auto t0 = std::chrono::steady_clock::now();
+            const double tCur = static_cast<double>(pos) / fs;
+            while (evIdx < evs.size() && evs[evIdx].timeS <= tCur + 1e-9)
+            {
+                const auto& e = evs[evIdx++];
+                if (e.isOn) eng.noteOn(e.manual, e.midi);
+                else eng.noteOff(e.manual, e.midi);
+            }
+            const int n = std::min(kBlk, totalSamples - pos);
+            eng.processBlock(n, mix.data(), r.data(), s.data());
+            const double dtMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            wallMs += dtMs;
+            if (n == kBlk)
+            {
+                blkMs.push_back(dtMs);
+            }
+            pos += n;
+        }
+        std::sort(blkMs.begin(), blkMs.end());
+        const std::size_t p99Idx = std::min(blkMs.size() - 1,
+            static_cast<std::size_t>(std::floor(0.99 * static_cast<double>(blkMs.size() - 1))));
+        const double p99BlkMs = blkMs[p99Idx];
+        const double rtf = (wallMs * 1e-3) / dur;
+        const double budgetMs = (static_cast<double>(kBlk) / fs) * 1000.0;
+        INFO("useString4=" << useString4 << " RTF=" << rtf << " p99BlkMs=" << p99BlkMs << " budget=" << budgetMs);
+        REQUIRE(rtf < 0.35);
+        REQUIRE(p99BlkMs < budgetMs);
     }
 }
 
