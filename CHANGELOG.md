@@ -4,7 +4,47 @@ All notable changes to **KE-310 Organ** and **KE Rhythmbox** are documented in t
 
 ---
 
-## [v0.2.0-alpha] — v2 オルガン音源・大規模アップデート
+## [v0.2.0-alpha] — v2 Organ Sound Engine Major Update / v2 オルガン音源・大規模アップデート
+
+### English
+
+#### Overview
+This is a major update featuring the completely rebuilt **v2 organ sound engine**, re-identified from newly captured hardware line-out recordings. It delivers substantial improvements across **tone authenticity, playing feel, level balance between sections, knob ranges, and CPU efficiency**.
+
+#### 1. Completely Rebuilt Organ Sound Engine (All 19 Voices)
+- **Upper (10 voices) & Lower (6 voices) Redesigned**
+  - Rebuilt with register-dependent filter banks, refined harmonic structure, and subtle analog crosstalk/bleed derived from hardware measurements.
+  - Low-to-high register volume contours and multi-stop blending are significantly smoother and closer to the real instrument.
+- **More Natural Keying Response & Click-Free Re-strikes**
+  - Reworked multi-contact keying attack and release transients.
+  - Eliminated unnatural digital click discontinuities when rapidly re-striking sounding notes or re-triggering keys during sustain.
+- **Improved Pedalboard (3 Voices)**
+  - Re-modeled `BOURDON 16'`, `MAJOR FLUTE 8'`, and `STRING BASS`.
+  - Updated `PEDAL SUSTAIN` to a hardware-matched variable decay curve and eliminated click discontinuities during `STRING BASS` legato/retrigger playing.
+
+#### 2. Hardware-Calibrated Knob Ranges & Level Balances
+- **Balanced Levels Across Sections**
+  - Calibrated relative loudness across Upper, Lower, Presets, Pedal (including `STRING BASS`), and the embedded rhythmbox.
+  - Embedded **KE Rhythmbox now follows the organ `TOTAL VOLUME` knob** across both Main/Stationary and isolated `Rhythm Out` (Bus 3).
+- **Authentic Volume Knob Floors**
+  - Applied measured minimum gain floors for Lower, Pedal, Upper Preset, and Rhythm volume knobs to match hardware trim behavior.
+- **Upper Preset Controls**
+  - Expanded `REPEAT RATE` to the measured **3.6–10.1 Hz** range (restoring the slower lower half that was previously missing).
+  - Applied an authentic audio A-taper response to `PERCUS. DECAY` (**52–239 ms**).
+- **KE Rhythmbox `TEMPO` & `TONE` Upgrades**
+  - Updated `TEMPO` to **64.8–301.9 BPM** with an analog RC beat-period taper (tooltip updated to match).
+  - Replaced the symmetric boost/cut `TONE` filter with a hardware-modeled asymmetric cut-only passive tone circuit (Left rolls off highs, Center is flat, Right cuts lows).
+- **Default Master Tuning**
+  - Updated default pitch to the measured **A4 = 440.38 Hz** (still freely adjustable in Settings).
+
+#### 3. Major Real-Time Performance Boost (2–5× Faster)
+- Introduced bandlimited wavetable synthesis with precomputed note caches and block-level optimizations, making heavy multi-stop, chord, and glissando playing **2.0–5.0× faster** with far better stability at low buffer sizes.
+
+#### 4. Compatibility Notes
+- Existing DAW projects saved with `v0.1.x-alpha` may require minor level or knob adjustments due to the expanded `REPEAT RATE` / `Rhythm TEMPO` ranges and recalibrated balances.
+- The built-in rotary drum speaker remains an estimated model.
+
+---
 
 ### 日本語
 
@@ -43,47 +83,7 @@ All notable changes to **KE-310 Organ** and **KE Rhythmbox** are documented in t
 
 #### 4. 既存プロジェクトとの互換性について
 - `v0.1.x-alpha` で保存した DAW プロジェクトを `v0.2.0-alpha` で開く場合、`REPEAT RATE` や `Rhythm TEMPO` などの可変範囲変更・音量バランス校正により、音色バランスやツマミ位置の微調整が必要になることがあります。
-- ロータリードラムスピーカーは引き続き推定モデルです（今後の実機音響収録でさらに改善予定です）。
-
----
-
-### English
-
-#### Overview
-This is a major update featuring the completely rebuilt **v2 organ sound engine**, re-identified from newly captured hardware line-out recordings. It delivers substantial improvements across **tone authenticity, playing feel, level balance between sections, knob ranges, and CPU efficiency**.
-
-#### 1. Completely Rebuilt Organ Sound Engine (All 19 Voices)
-- **Upper (10 voices) & Lower (6 voices) Redesigned**
-  - Rebuilt with register-dependent filter banks, refined harmonic structure, and subtle analog crosstalk/bleed derived from hardware measurements.
-  - Low-to-high register volume contours and multi-stop blending are significantly smoother and closer to the real instrument.
-- **More Natural Keying Response & Click-Free Re-strikes**
-  - Reworked multi-contact keying attack and release transients.
-  - Eliminated unnatural digital click discontinuities when rapidly re-striking sounding notes or re-triggering keys during sustain.
-- **Improved Pedalboard (3 Voices)**
-  - Re-modeled `BOURDON 16'`, `MAJOR FLUTE 8'`, and `STRING BASS`.
-  - Updated `PEDAL SUSTAIN` to a hardware-matched variable decay curve and eliminated click discontinuities during `STRING BASS` legato/retrigger playing.
-
-#### 2. Hardware-Calibrated Knob Ranges & Level Balances
-- **Balanced Levels Across Sections**
-  - Calibrated relative loudness across Upper, Lower, Presets, Pedal (including `STRING BASS`), and the embedded rhythmbox.
-  - Embedded **KE Rhythmbox now follows the organ `TOTAL VOLUME` knob** across both Main/Stationary and isolated `Rhythm Out` (Bus 3).
-- **Authentic Volume Knob Floors**
-  - Applied measured minimum gain floors for Lower, Pedal, Upper Preset, and Rhythm volume knobs to match hardware trim behavior.
-- **Upper Preset Controls**
-  - Expanded `REPEAT RATE` to the measured **3.6–10.1 Hz** range (restoring the slower lower half that was previously missing).
-  - Applied an authentic audio A-taper response to `PERCUS. DECAY` (**52–239 ms**).
-- **KE Rhythmbox `TEMPO` & `TONE` Upgrades**
-  - Updated `TEMPO` to **64.8–301.9 BPM** with an analog RC beat-period taper (tooltip updated to match).
-  - Replaced the symmetric boost/cut `TONE` filter with a hardware-modeled asymmetric cut-only passive tone circuit (Left rolls off highs, Center is flat, Right cuts lows).
-- **Default Master Tuning**
-  - Updated default pitch to the measured **A4 = 440.38 Hz** (still freely adjustable in Settings).
-
-#### 3. Major Real-Time Performance Boost (2–5× Faster)
-- Introduced bandlimited wavetable synthesis with precomputed note caches and block-level optimizations, making heavy multi-stop, chord, and glissando playing **2.0–5.0× faster** with far better stability at low buffer sizes.
-
-#### 4. Compatibility Notes
-- Existing DAW projects saved with `v0.1.x-alpha` may require minor level or knob adjustments due to the expanded `REPEAT RATE` / `Rhythm TEMPO` ranges and recalibrated balances.
-- The built-in rotary drum speaker remains an estimated model pending future acoustic measurements.
+- ロータリードラムスピーカーは引き続き推定モデルです。
 
 ---
 
