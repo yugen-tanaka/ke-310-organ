@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
@@ -120,7 +121,7 @@ public:
         {
             for (int h = 1; h <= maxH; ++h)
             {
-                const unsigned tz = static_cast<unsigned>(__builtin_ctz(static_cast<unsigned>(h)));
+                const unsigned tz = static_cast<unsigned>(std::countr_zero(static_cast<unsigned>(h)));
                 const int m = h >> tz;
                 if (tz < numWeights)
                 {
