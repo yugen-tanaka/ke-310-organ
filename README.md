@@ -8,11 +8,11 @@
   1979 Analog Transistor Home Organ &amp; Built-In / Standalone Analog Rhythm Synthesizer &mdash; VST&reg; 3 / macOS AudioUnit (AU) / Standalone
 </p>
 <p align="center">
-  <em>Current Status: Public Alpha (<code>v0.2.0-alpha</code>) &bull; License: AGPLv3 &bull; <a href="CHANGELOG.md">Release Notes / 更新履歴</a></em>
+  <em>Current Status: Public Alpha (<code>v0.2.1-alpha</code>) &bull; License: AGPLv3 &bull; <a href="CHANGELOG.md">Release Notes / 更新履歴</a></em>
 </p>
 
 <p align="center">
-  <img src="assets/gui_screenshot.png" alt="KE-310 Organ GUI with Embedded KE Rhythmbox">
+  <img src="assets/gui_screenshot.png" alt="KE-310 Organ GUI with Embedded KE Rhythmbox and Electro Chord Bass II">
 </p>
 
 <details>
@@ -35,13 +35,13 @@
 ## Overview / 概要
 
 **KE-310 Organ** is the first instrument in the **Retro Home Organ Collection** developed by **Yuguen Organ (ゆうげんオルガン)**.
-Based on system identification from hardware line-out recordings and a divider-based organ architecture, it models the tone generators, register-dependent formant filter banks, keying/envelope behavior, spring reverb, and built-in **KE Rhythmbox** analog percussion synthesizer of the 1979 KE-310 transistor home organ in real-time C++20 DSP (`JUCE 8`). Alongside **KE-310 Organ**, the rhythm section is also included as a dedicated standalone instrument plugin (**KE Rhythmbox**).
+Based on system identification from hardware line-out recordings and a divider-based organ architecture, it models the tone generators, register-dependent formant filter banks, keying/envelope behavior, spring reverb, built-in **KE Rhythmbox** analog percussion synthesizer, and **Electro Chord Bass II** automatic accompaniment system of the 1979 KE-310 transistor home organ in real-time C++20 DSP (`JUCE 8`). Alongside **KE-310 Organ**, the rhythm section is also included as a dedicated standalone instrument plugin (**KE Rhythmbox**).
 
 **KE-310 Organ** は、**Yuguen Organ（ゆうげんオルガン）** が贈る **Retro Home Organ Collection 第1弾** です。
-1979年製トランジスタ電子オルガン（KE-310）の実機ラインアウト収録音をもとにシステム同定を行い、分周方式を前提とした音源・音域別フォルマントフィルタバンク・キーイング／エンベロープ挙動・スプリングリバーブおよび実機内蔵リズムマシン **KE Rhythmbox** をリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
+1979年製トランジスタ電子オルガン（KE-310）の実機ラインアウト収録音をもとにシステム同定を行い、分周方式を前提とした音源・音域別フォルマントフィルタバンク・キーイング／エンベロープ挙動・スプリングリバーブ、内蔵リズムマシン **KE Rhythmbox**、および自動伴奏システム **Electro Chord Bass II** をリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
 
 > [!NOTE]
-> This is an **Alpha release (`v0.2.0-alpha`)**, featuring the completely rebuilt **v2 organ sound engine** and calibrated hardware knob ranges. See [CHANGELOG.md](CHANGELOG.md) for what changed. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
+> This is an **Alpha release (`v0.2.1-alpha`)**, adding the built-in **Electro Chord Bass II** automatic accompaniment system, a **2-Zone Split (`Lo/Up`)** MIDI mode for single-keyboard play, and an upgraded **independent integer divider** pedalboard engine. See [CHANGELOG.md](CHANGELOG.md) for what changed. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
 
 ---
 
@@ -57,7 +57,14 @@ Based on system identification from hardware line-out recordings and a divider-b
 - **3-Manual Organ Architecture (49 / 49 / 13 Keys)**
   - **Upper Manual (49 keys, C3–C7)**: 10 tone levers (`TIBIA 16'/8'/4'/2 2/3'`, `DIAPASON 8'`, `STRING 16'/8'/4'`, `OBOE 8'`, `CLARINET 8'`) + `UPPER SUSTAIN`
   - **Lower Manual (49 keys, C2–C6)**: 6 tone levers (`TIBIA 8'/4'`, `DIAPASON 8'`, `STRING 8'/4'`, `HORN 8'`)
-  - **Pedalboard (13 keys, C2–C3)**: 3 tone levers (`BOURDON 16'`, `MAJOR FLUTE 8'`, `STRING BASS`), authentic low-note priority monophonic VCO + `PEDAL SUSTAIN`
+  - **Pedalboard (13 keys, C2–C3)**: 3 tone levers (`BOURDON 16'`, `MAJOR FLUTE 8'`, `STRING BASS`), independent integer divider tone generator with shared phase lock across foot pedal and auto-bass, deterministic RC bus switch transient, low-note priority monophonic keying + `PEDAL SUSTAIN`
+- **Electro Chord Bass II (Automatic Accompaniment)**:
+  - **`ECB`** master switch with two keying modes: **`SINGLE`** (one-finger play on Lower manual: `C2–B2` Major / `C3–B3` Minor with leftmost-key priority, muting the Lower organ) and **`NORMAL`** (fingered chords across Lower `C2–C5` layered with the Lower organ)
+  - **`SINGLE-MEMO`** chord & auto-bass latch (holds the accompaniment pattern until the next key/chord is pressed; automatically disabled when `BREAK` is ON or in `NORMAL` mode) and **`ECB CONSTANT`** (continuous ungated chord/bass sustain)
+  - Independent, layerable chord voices (**`PIANO`** & **`BANJO`**) with a dedicated **`ELECTRO-CHORD VOLUME`** knob (scales chord bus only)
+  - **`1-5`** (alternating root/fifth) and **`PATTERN`** (style-matched rhythm bass patterns, prioritized over `1-5`) auto-bass driven through the enabled Pedal tone levers (`BOURDON 16'`, `MAJOR FLUTE 8'`, `STRING BASS`) with seamless manual Pedal override
+  - **`7th` Bar** (upgrades Major → Dominant 7th and Minor → Minor 7th in `SINGLE` mode), operable via the front-panel bar, APVTS automation, or assignable **MIDI CC (1–119) / Pitch Bend (Any / Up / Down)** in Settings
+  - Sample-locked phase synchronization with all 16 **KE Rhythmbox** patterns (`RHYTHM`, `BREAK`, `START/STOP`, `Host Tempo`, and `Host Sync`); routes through `Stationary Out` (and into `Rotor Out` when `ENSEMBLE` is ON)
 - **Upper Preset Section**:
   - `ORGAN SILENT`, `PERCUS. 2 2/3'` (single-trigger legato behavior), `WOW TRUMPET` (envelope-triggered wah sweep with legato carry-over), `BANJO`, `MANDOLIN`, `MARIMBA` (alternating 8'/4' repeat VCA), `PIANO`, `HARPSICHORD`
   - Authentic shared 8'/4' decay keying behavior (`PIANO` / `HARPSICHORD` + `UPPER SUSTAIN` interaction matching hardware behavior)
@@ -70,9 +77,9 @@ Based on system identification from hardware line-out recordings and a divider-b
   - When both `CHORUS` and `TREMOLO` are OFF, `Rotor Out` passes completely dry (bit-exact bypass) so DAW users can freely insert external rotary speaker or guitar/organ amp plugins per bus
   - Configurable rhythm bus routing in Settings: `Stationary (Bypass Ensemble)` (default — sums post-ensemble so `ENSEMBLE ON` never rotates drums), `Rhythm Out (+ Main)`, or `Rhythm Out (Isolated)`
 - **Clean Layout & Gear Settings View**:
-  - All 10 rotary knobs and 35 tone levers remain visible at all times; clicking the top-right **Gear icon** toggles the lower bay between the embedded **KE Rhythmbox** deck and **Settings** (`MIDI Routing & Manual Assignment`, `Tuning, Expression & Rotary`, `Rhythmbox Settings`)
+  - All 10 rotary knobs and 35 tone levers remain visible at all times; clicking the top-right **Gear icon** toggles the lower bay between the 3-card embedded console (**Pattern Matrix**, **Controls & Transport**, and **Electro Chord Bass II**) and **Settings** (`MIDI Routing & Manual Assignment`, `Tuning, Expression & Rotary`, `Rhythmbox & ECB2 Settings` including `7th Bar MIDI CC / Pitch Bend`)
 - **28 Built-in Registration Presets & Flexible MIDI Routing**:
-  - Multi-Channel mode (`Upper / Lower / Pedal` independently assignable to `Omni / Ch 1..16 / Off`) and Single-Keyboard Split mode
+  - Multi-Channel mode (`Upper / Lower / Pedal` independently assignable to `Omni / Ch 1..16 / Off`), **3-Zone Split (`Ped/Lo/Up`)**, and **2-Zone Split (`Lo/Up`)** (ideal for single-keyboard players using automatic accompaniment without a pedalboard)
   - Octave shifts (`-2..+2`), optional pedal octave folding, physical key range clamp toggle, MIDI `CC#11` Expression, `CC#7` Volume, and `CC#64` Knee Sustainer
 
 ### KE Rhythmbox (Embedded & Standalone)
@@ -134,7 +141,7 @@ Requirements: CMake >= 3.22, a C++20 compiler, Git, and internet access (to fetc
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 
-# Run all 49 Catch2 DSP & Plugin unit tests
+# Run all 62 Catch2 DSP & Plugin unit tests
 ctest --test-dir build --output-on-failure -V
 ```
 
