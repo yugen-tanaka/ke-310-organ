@@ -101,14 +101,14 @@ Based on system identification from hardware line-out recordings and a divider-b
 
 ## Download & Installation / ダウンロードと導入方法
 
-Pre-built binaries for both **KE-310 Organ** and **KE Rhythmbox** are published on the [GitHub Releases](../../releases) page (`.zip` archives for **Windows x64**, **macOS Universal arm64+x86_64**, and **Linux x64**).
+Pre-built binaries for both **KE-310 Organ** and **KE Rhythmbox** are published on the [GitHub Releases](../../releases) page (`.zip` archives for **Windows x64**, **macOS Apple Silicon (arm64)**, and **Linux x64**).
 
 ### Windows (x64)
 - **VST3**: Copy `KE-310 Organ.vst3` and/or `KE Rhythmbox.vst3` into `C:\Program Files\Common Files\VST3\`
 - **Standalone**: Run `KE-310 Organ.exe` and/or `KE Rhythmbox.exe` directly from any folder
 - **Audio Driver Note**: The Standalone apps use **Windows Audio (WASAPI Shared / Exclusive / Low Latency)** and **DirectSound** (proprietary ASIO drivers are not bundled). If you prefer using an ASIO audio interface directly, please load the `.vst3` plugins inside an ASIO-compatible DAW or VST3 host.
 
-### macOS (Apple Silicon + Intel Universal)
+### macOS (Apple Silicon / arm64)
 - **VST3**: Copy `KE-310 Organ.vst3` and/or `KE Rhythmbox.vst3` to `/Library/Audio/Plug-Ins/VST3/`
 - **AudioUnit (AU)**: Copy `KE-310 Organ.component` and/or `KE Rhythmbox.component` to `/Library/Audio/Plug-Ins/Components/`
 - **Standalone**: Copy `KE-310 Organ.app` and/or `KE Rhythmbox.app` to `/Applications/`
@@ -145,7 +145,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure -V
 ```
 
-*(On Linux, pass `-G Ninja` if using Ninja; on macOS Universal builds, add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.)*
+*(On Linux, pass `-G Ninja` if using Ninja; macOS builds target Apple Silicon `arm64`. For fast local ASan/UBSan DSP checks on Linux/macOS, run `cmake --preset dsp-asan && cmake --build --preset dsp-asan --parallel && ctest --preset dsp-asan`.)*
 
 ---
 
