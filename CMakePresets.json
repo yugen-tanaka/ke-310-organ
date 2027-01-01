@@ -1,0 +1,91 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 22,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Release (Plugins + Tests)",
+      "description": "Build VST3/AU/Standalone plugins and all 62 Catch2 tests in Release mode.",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "KE310_BUILD_PLUGIN": "ON",
+        "KE310_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "dsp-release",
+      "displayName": "DSP Release (Tests Only)",
+      "description": "Fast JUCE-free build of pure C++20 DSP tests and CLI tools in Release mode.",
+      "binaryDir": "${sourceDir}/build-dsp",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "KE310_BUILD_PLUGIN": "OFF",
+        "KE310_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "dsp-asan",
+      "displayName": "DSP ASan + UBSan (Tests Only)",
+      "description": "Fast JUCE-free DSP test build with AddressSanitizer and UndefinedBehaviorSanitizer.",
+      "binaryDir": "${sourceDir}/build-asan",
+      "condition": {
+        "type": "inList",
+        "string": "${hostSystemName}",
+        "list": ["Linux", "Darwin"]
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "KE310_BUILD_PLUGIN": "OFF",
+        "KE310_BUILD_TESTS": "ON",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -DKE310_SANITIZER_BUILD=1",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "dsp-release",
+      "configurePreset": "dsp-release"
+    },
+    {
+      "name": "dsp-asan",
+      "configurePreset": "dsp-asan"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "dsp-release",
+      "configurePreset": "dsp-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "dsp-asan",
+      "configurePreset": "dsp-asan",
+      "output": {
+        "outputOnFailure": true
+      },
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=0:halt_on_error=1",
+        "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
+      }
+    }
+  ]
+}
