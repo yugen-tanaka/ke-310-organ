@@ -145,7 +145,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure -V
 ```
 
-*(On Linux, pass `-G Ninja` if using Ninja; macOS builds target Apple Silicon `arm64`. For fast local ASan/UBSan DSP checks on Linux/macOS, run `cmake --preset dsp-asan && cmake --build --preset dsp-asan --parallel && ctest --preset dsp-asan`.)*
+*(On Linux, pass `-G Ninja` if using Ninja or `--parallel "$(nproc)"` with Unix Makefiles. On macOS, builds target Apple Silicon `arm64`; pass `--parallel "$(sysctl -n hw.logicalcpu)"` when using Unix Makefiles to avoid unbounded `make -j` jobs. For fast local ASan/UBSan DSP checks on Linux/macOS, run `cmake --preset dsp-asan && cmake --build --preset dsp-asan --parallel && ctest --preset dsp-asan`.)*
 
 ---
 

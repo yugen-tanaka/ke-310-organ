@@ -81,7 +81,7 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64"
 
       - name: Build all targets
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel "$(sysctl -n hw.logicalcpu)"
 
       - name: Run Catch2 DSP & Plugin test suite
         run: ctest --test-dir build -C Release --output-on-failure -V
