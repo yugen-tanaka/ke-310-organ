@@ -4,6 +4,32 @@ All notable changes to **KE-310 Organ** and **KE Rhythmbox** are documented in t
 
 ---
 
+## [v0.2.2-alpha] — CI Test Heap Buffer Overflow Fix / CIテストのヒープバッファオーバーフロー修正
+
+### English
+
+#### Fix
+- Fixed a heap buffer overflow in `tests/test_ke310_ecb2_dsp.cpp` (Test #28: `ECB2 stays step-locked with RhythmboxEngine under shared HostTransportInfo`), where the seek check passed a block size of 512 samples to buffers allocated for 256 samples. This caused `v0.2.1-alpha` CI failures on Linux (`SIGABRT` / `Subprocess aborted`) and Windows (`0xc0000374` `STATUS_HEAP_CORRUPTION`).
+- Dedicated 512-sample buffers are now allocated for the seek check.
+
+#### Notes
+- DSP and plugin behavior are unchanged from `v0.2.1-alpha`.
+- Verified with all 62/62 Catch2 Release tests passing and AddressSanitizer / UndefinedBehaviorSanitizer checks passing on `ke310_ecb2_dsp_tests`.
+
+---
+
+### 日本語
+
+#### 修正内容
+- `tests/test_ke310_ecb2_dsp.cpp` の Test #28（`ECB2 stays step-locked with RhythmboxEngine under shared HostTransportInfo`）にて、256サンプルで確保したバッファに対してシーク検証で512サンプルを書き込んでいたヒープバッファオーバーフローを修正しました。これが `v0.2.1-alpha` の GitHub Actions で Linux（`SIGABRT` / `Subprocess aborted`）および Windows（`0xc0000374` `STATUS_HEAP_CORRUPTION`）が失敗した原因です。
+- シーク検証用に512サンプルの専用バッファを別途確保するように変更しました。
+
+#### 補足
+- DSP およびプラグイン本体の挙動は `v0.2.1-alpha` から変更ありません。
+- Release ビルドの Catch2 テスト全 62/62 PASS、および `ke310_ecb2_dsp_tests` の AddressSanitizer / UndefinedBehaviorSanitizer（ASan/UBSan）検証でエラーゼロを確認済みです。
+
+---
+
 ## [v0.2.1-alpha] — Electro Chord Bass II, 2-Zone Split & Pedal Engine Upgrade / 自動伴奏 Electro Chord Bass II・2ゾーンスプリット・ペダル音源改良
 
 ### English

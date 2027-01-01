@@ -8,7 +8,7 @@
   1979 Analog Transistor Home Organ &amp; Built-In / Standalone Analog Rhythm Synthesizer &mdash; VST&reg; 3 / macOS AudioUnit (AU) / Standalone
 </p>
 <p align="center">
-  <em>Current Status: Public Alpha (<code>v0.2.1-alpha</code>) &bull; License: AGPLv3 &bull; <a href="CHANGELOG.md">Release Notes / 更新履歴</a></em>
+  <em>Current Status: Public Alpha (<code>v0.2.2-alpha</code>) &bull; License: AGPLv3 &bull; <a href="CHANGELOG.md">Release Notes / 更新履歴</a></em>
 </p>
 
 <p align="center">
@@ -41,7 +41,7 @@ Based on system identification from hardware line-out recordings and a divider-b
 1979年製トランジスタ電子オルガン（KE-310）の実機ラインアウト収録音をもとにシステム同定を行い、分周方式を前提とした音源・音域別フォルマントフィルタバンク・キーイング／エンベロープ挙動・スプリングリバーブ、内蔵リズムマシン **KE Rhythmbox**、および自動伴奏システム **Electro Chord Bass II** をリアルタイム C++20 DSP（JUCE 8）で再現しました。オルガン本体への内蔵に加え、**KE Rhythmbox** 単体プラグイン（VST3 / AU / Standalone）も同梱しています。
 
 > [!NOTE]
-> This is an **Alpha release (`v0.2.1-alpha`)**, adding the built-in **Electro Chord Bass II** automatic accompaniment system, a **2-Zone Split (`Lo/Up`)** MIDI mode for single-keyboard play, and an upgraded **independent integer divider** pedalboard engine. See [CHANGELOG.md](CHANGELOG.md) for what changed. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
+> This is an **Alpha release (`v0.2.2-alpha`)**, adding the built-in **Electro Chord Bass II** automatic accompaniment system, a **2-Zone Split (`Lo/Up`)** MIDI mode for single-keyboard play, and an upgraded **independent integer divider** pedalboard engine. See [CHANGELOG.md](CHANGELOG.md) for what changed. Feedback, bug reports, and DAW compatibility reports via GitHub Issues are welcome.
 
 ---
 
