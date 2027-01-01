@@ -246,15 +246,16 @@ TEST_CASE("ECB2 stays step-locked with RhythmboxEngine under shared HostTranspor
         rs.analogVariation = 0.0;
         rb.applyState(rs);
 
+        constexpr std::size_t kBlock = 256;
         const std::size_t total = static_cast<std::size_t>(std::llround(2.5 * fs));
         const double beatsPerSample = bpm / (60.0 * fs);
-        std::vector<double> cBuf(256, 0.0), bBuf(256, 0.0), rBuf(256, 0.0);
+        std::vector<double> cBuf(kBlock, 0.0), bBuf(kBlock, 0.0), rBuf(kBlock, 0.0);
 
         std::vector<double> ecbRef(total, 0.0);
         std::size_t pos = 0;
         while (pos < total)
         {
-            const int blk = static_cast<int>(std::min<std::size_t>(256u, total - pos));
+            const int blk = static_cast<int>(std::min<std::size_t>(kBlock, total - pos));
             HostTransportInfo host{};
             host.hasTransport = true;
             host.isPlaying = true;
@@ -290,14 +291,17 @@ TEST_CASE("ECB2 stays step-locked with RhythmboxEngine under shared HostTranspor
         seekHost.bpm = bpm;
         seekHost.hasPpqPosition = true;
         seekHost.ppqPosition = static_cast<double>(seekStart) * beatsPerSample;
-        ecbSeek.processBlock(512, cBuf.data(), bBuf.data(), seekHost);
+        constexpr int kSeekBlock = 512;
+        std::vector<double> seekCBuf(static_cast<std::size_t>(kSeekBlock), 0.0);
+        std::vector<double> seekBBuf(static_cast<std::size_t>(kSeekBlock), 0.0);
+        ecbSeek.processBlock(kSeekBlock, seekCBuf.data(), seekBBuf.data(), seekHost);
         double seekSumSq = 0.0;
-        for (int i = 0; i < 512; ++i)
+        for (int i = 0; i < kSeekBlock; ++i)
         {
-            const double s = cBuf[static_cast<std::size_t>(i)] + bBuf[static_cast<std::size_t>(i)];
+            const double s = seekCBuf[static_cast<std::size_t>(i)] + seekBBuf[static_cast<std::size_t>(i)];
             seekSumSq += s * s;
         }
-        REQUIRE(std::sqrt(seekSumSq / 512.0) > 1e-4);
+        REQUIRE(std::sqrt(seekSumSq / static_cast<double>(kSeekBlock)) > 1e-4);
     }
 }
 
