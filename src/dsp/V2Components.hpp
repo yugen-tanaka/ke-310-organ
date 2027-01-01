@@ -452,11 +452,42 @@ public:
             return 0.0;
         }
 
+        const double y = processSampleSharedPhase(phaseRad_, enableBleed16, enableKeyingTransients,
+                                                  pedalSustainOn, pedalSustainKnob);
+
+        // Advance standalone phase accumulator for callers not sharing the Pedal divider bus.
+        const auto& sp = kPedalStringBassV2;
+        double fInst = f0Hz_ * pitchMult;
+        if (std::abs(sp.pitchDroopCents) > 1e-4 && sp.tauPitchS > 1e-4)
+        {
+            const double centsNext = sp.pitchDroopCents * std::exp(-tSinceOnS_ / sp.tauPitchS);
+            fInst *= std::pow(2.0, centsNext / 1200.0);
+        }
+        phaseRad_ += 2.0 * std::numbers::pi * fInst * dt_;
+        // Keep phase bounded modulo 4*pi (exact period of both 8' and 16' square waves)
+        constexpr double kFourPi = 4.0 * std::numbers::pi;
+        if (phaseRad_ >= kFourPi)
+        {
+            phaseRad_ = std::fmod(phaseRad_, kFourPi);
+        }
+        return y;
+    }
+
+    // Evaluates using an external shared 8' divider phase (in radians, period 4*pi for 8' + 16' bleed)
+    // so BOURDON 16', MAJOR FLUTE 8', and STRING BASS stay strictly phase-locked with zero drift.
+    double processSampleSharedPhase(double sharedPhase8Rad, bool enableBleed16, bool enableKeyingTransients,
+                                    bool pedalSustainOn, double pedalSustainKnob) noexcept
+    {
+        if (!active_)
+        {
+            return 0.0;
+        }
+
         const auto& sp = kPedalStringBassV2;
         const double invTwoPi = 1.0 / (2.0 * std::numbers::pi);
 
         // Current instantaneous phase (evaluated BEFORE advancing, matching Python t[0] = 0)
-        const double phMod = phaseRad_ * invTwoPi - std::floor(phaseRad_ * invTwoPi);
+        const double phMod = sharedPhase8Rad * invTwoPi - std::floor(sharedPhase8Rad * invTwoPi);
         const double ph2Mod = 2.0 * phMod - std::floor(2.0 * phMod);
         const double s0 = (phMod < 0.5) ? 1.0 : -1.0;
         const double s1 = (ph2Mod < 0.5) ? 1.0 : -1.0;
@@ -465,7 +496,7 @@ public:
 
         if (enableBleed16 && sp.bleed16.active)
         {
-            const double ph16Raw = (0.5 * phaseRad_ + sp.bleed16.phaseOffsetRad) * invTwoPi;
+            const double ph16Raw = (0.5 * sharedPhase8Rad + sp.bleed16.phaseOffsetRad) * invTwoPi;
             const double ph16Mod = ph16Raw - std::floor(ph16Raw);
             double b16 = ((ph16Mod < 0.5) ? 1.0 : -1.0)
                        * std::pow(10.0, sp.bleed16.bleedGainRelH1Db / 20.0) / normW;
@@ -510,21 +541,6 @@ public:
             const int keyIdx = std::clamp(midiNote_ - 36, 0, 12);
             const double yRefRms = sp.busStepRefRmsByKey[static_cast<std::size_t>(keyIdx)];
             y += busStepFilter_.processSample(sp.keyingStep.dcBusRelSteady * yRefRms * duOn, 0.0);
-        }
-
-        // Advance time & phase for next sample
-        double fInst = f0Hz_ * pitchMult;
-        if (std::abs(sp.pitchDroopCents) > 1e-4 && sp.tauPitchS > 1e-4)
-        {
-            const double centsNext = sp.pitchDroopCents * std::exp(-(tSinceOnS_ + dt_) / sp.tauPitchS);
-            fInst *= std::pow(2.0, centsNext / 1200.0);
-        }
-        phaseRad_ += 2.0 * std::numbers::pi * fInst * dt_;
-        // Keep phase bounded modulo 4*pi (exact period of both 8' and 16' square waves)
-        constexpr double kFourPi = 4.0 * std::numbers::pi;
-        if (phaseRad_ >= kFourPi)
-        {
-            phaseRad_ = std::fmod(phaseRad_, kFourPi);
         }
 
         tSinceOnS_ += dt_;
@@ -636,6 +652,102 @@ private:
     double fs_ = 48000.0;
     double nyq_ = 0.48 * 48000.0;
     std::array<double, kMaxIdleLeakLines> phases_{};
+};
+
+// Deterministic ON-only shared Pedal-bus RC switch step (bypasses passive 3-pole voicing LPF).
+// Mirrors exp81/exp82 render_det_bus_step: exact (1 - z^-1)-cancelled direct-bilinear HP1
+// followed by direct-bilinear LP1, producing HP1(LP1(ampAbs * u[n])) with zero DC buildup.
+class PedalBusSwitchStepV2
+{
+public:
+    void prepare(const PedalBusSwitchStepSpec& spec, double sampleRate) noexcept
+    {
+        fs_ = std::max(sampleRate, 8000.0);
+        active_ = spec.active && (spec.ampAbs > 0.0);
+        ampAbs_ = spec.ampAbs;
+
+        const double fcLp = std::clamp(spec.lp1FcHz, 100.0, 0.46 * fs_);
+        const double kLp = std::tan(std::numbers::pi * fcLp / fs_);
+        const double nLp = 1.0 / (1.0 + kLp);
+        lpB0_ = kLp * nLp;
+        lpB1_ = lpB0_;
+        lpA1_ = (kLp - 1.0) * nLp;
+
+        const double fcHp = std::clamp(spec.hp1FcHz, 5.0, 0.44 * fs_);
+        const double kHp = std::tan(std::numbers::pi * fcHp / fs_);
+        hpNorm_ = 1.0 / (1.0 + kHp);
+        hpA1_ = (kHp - 1.0) * hpNorm_;
+
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        hpState_ = 0.0;
+        lpX1_ = 0.0;
+        lpY1_ = 0.0;
+        pendingImpulse_ = 0.0;
+    }
+
+    void triggerOn() noexcept
+    {
+        if (active_)
+        {
+            pendingImpulse_ += ampAbs_;
+        }
+    }
+
+    bool isActive() const noexcept
+    {
+        return (pendingImpulse_ != 0.0) || (std::abs(hpState_) > 1e-12) || (std::abs(lpY1_) > 1e-12);
+    }
+
+    double processSample() noexcept
+    {
+        if (!active_)
+        {
+            return 0.0;
+        }
+        const double x0 = pendingImpulse_;
+        pendingImpulse_ = 0.0;
+        if (x0 == 0.0 && std::abs(hpState_) < 1e-18 && std::abs(lpY1_) < 1e-18)
+        {
+            hpState_ = 0.0;
+            lpX1_ = 0.0;
+            lpY1_ = 0.0;
+            return 0.0;
+        }
+        // Exact (1 - z^-1)-cancelled HP1 step response: y_hp[n] = hpNorm_ * x0 - hpA1_ * y_hp[n-1]
+        double yHp = hpNorm_ * x0 - hpA1_ * hpState_;
+        if (std::abs(yHp) < 1e-30)
+        {
+            yHp = 0.0;
+        }
+        hpState_ = yHp;
+        // Exact direct-bilinear LP1: y_lp[n] = lpB0_ * yHp + lpB1_ * lpX1_ - lpA1_ * lpY1_
+        double yLp = lpB0_ * yHp + lpB1_ * lpX1_ - lpA1_ * lpY1_;
+        if (std::abs(yLp) < 1e-30)
+        {
+            yLp = 0.0;
+        }
+        lpX1_ = yHp;
+        lpY1_ = yLp;
+        return yLp;
+    }
+
+private:
+    double fs_ = 48000.0;
+    bool active_ = false;
+    double ampAbs_ = 0.0;
+    double lpB0_ = 0.0;
+    double lpB1_ = 0.0;
+    double lpA1_ = 0.0;
+    double hpNorm_ = 0.0;
+    double hpA1_ = 0.0;
+    double hpState_ = 0.0;
+    double lpX1_ = 0.0;
+    double lpY1_ = 0.0;
+    double pendingImpulse_ = 0.0;
 };
 
 } // namespace ke310::dsp

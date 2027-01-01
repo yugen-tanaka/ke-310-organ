@@ -1,5 +1,6 @@
 // Bandlimited Chebyshev staircase oscillator (v2), PolyBLEP staircase (v1 presets),
-// KE-310 TOS integer dividers (exp02/exp64), independent Pedal VCO (exp02), and Vibrato LFO.
+// KE-310 TOS integer dividers (exp02/exp64), independent Pedal integer divider (exp70/exp71/exp75/exp80),
+// and Vibrato LFO.
 #pragma once
 
 #include "KE310Params.hpp"
@@ -386,14 +387,15 @@ public:
         heldNotes_.fill(false);
     }
 
-    void setConfig(double a4Hz, bool vintageStretch) noexcept
+    void setConfig(double a4Hz, bool vintageDivider) noexcept
     {
         a4Hz_ = a4Hz;
-        vintageStretch_ = vintageStretch;
+        vintageStretch_ = vintageDivider;
     }
 
-    void setVintageStretch(bool vintageStretch) noexcept { vintageStretch_ = vintageStretch; }
+    void setVintageStretch(bool vintageDivider) noexcept { vintageStretch_ = vintageDivider; }
     bool vintageStretch() const noexcept { return vintageStretch_; }
+    double a4Hz() const noexcept { return a4Hz_; }
 
     int noteOn(int midiNote) noexcept
     {
@@ -427,26 +429,36 @@ public:
 
     double noteFreq(int midiNote, int footageSemitones = 0) const noexcept
     {
-        const double f12Tet = a4Hz_ * std::pow(2.0, static_cast<double>(midiNote + footageSemitones - 69) / 12.0);
         if (!vintageStretch_)
         {
-            return f12Tet;
+            return a4Hz_ * std::pow(2.0, static_cast<double>(midiNote + footageSemitones - 69) / 12.0);
         }
-        double cents = 0.0;
-        if (midiNote >= 36 && midiNote <= 48)
+        // Independent Pedal / ECB2 integer divider table M=[1017..506] for C2..C3 (MIDI 36..48)
+        // with exact power-of-2 flip-flop octave scaling (C#3..B3 -> 2 * f_p / M, matching exp70/exp75).
+        int octShift = 0;
+        int idx = 0;
+        if (midiNote > 48)
         {
-            cents = kTuningParams.pedalKeyCentsA440[static_cast<std::size_t>(midiNote - 36)];
+            octShift = (midiNote - 37) / 12;
+            idx = midiNote - 36 - 12 * octShift;
+        }
+        else if (midiNote < 36)
+        {
+            octShift = -((35 - midiNote) / 12 + 1);
+            idx = midiNote - 36 - 12 * octShift;
         }
         else
         {
-            cents = kTuningParams.pedalLinearInterceptCents
-                  + static_cast<double>(midiNote - 36) * kTuningParams.pedalLinearSlopeCentsPerSemi;
+            idx = midiNote - 36;
         }
-        return f12Tet * std::pow(2.0, cents / 1200.0);
+        const double fpEff = kTuningParams.pedalDividerClockFpHz * (a4Hz_ / kTuningParams.a4HzDefault);
+        const double f8 = (fpEff / static_cast<double>(kTuningParams.pedalDividersC2ToC3[static_cast<std::size_t>(idx)]))
+                        * std::pow(2.0, static_cast<double>(octShift));
+        return f8 * std::pow(2.0, static_cast<double>(footageSemitones) / 12.0);
     }
 
 private:
-    double a4Hz_ = 440.0;
+    double a4Hz_ = kTuningParams.a4HzDefault;
     bool vintageStretch_ = true;
     std::array<bool, 128> heldNotes_{};
 };

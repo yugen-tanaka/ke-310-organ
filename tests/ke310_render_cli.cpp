@@ -281,7 +281,7 @@ int runProbePedalSustain(double knob, const std::string& eventsStr, double durSe
     const auto events = parseEvents(eventsStr);
     const int n = static_cast<int>(std::llround(durSec * sr));
     PedalVCO vco;
-    vco.setConfig(440.0, true);
+    vco.setConfig(kTuningParams.a4HzDefault, true);
     PedalSustainEnvV2 sust;
     sust.reset();
     double curF0 = events.empty() ? 0.0 : vco.noteFreq(events.front().midi, 0);
@@ -332,7 +332,7 @@ int runProbeStringBassOde(int midi, double onSec, double offSec, double durSec, 
     const int sOn = static_cast<int>(std::llround(onSec * sr));
     const int sOff = static_cast<int>(std::llround(offSec * sr));
     PedalVCO vco;
-    vco.setConfig(440.0, true);
+    vco.setConfig(kTuningParams.a4HzDefault, true);
     const double f0 = vco.noteFreq(midi, 0);
     PedalStringBassVoiceV2 sb;
     sb.prepare(sr);
@@ -359,6 +359,36 @@ int runProbeStringBassOde(int midi, double onSec, double offSec, double durSec, 
     return 0;
 }
 
+int runProbePedalBusStep(double onSec, double durSec, double sr, const std::string& outPath)
+{
+    if (outPath.empty())
+    {
+        std::cerr << "--probe pedal_bus_step requires --out\n";
+        return 2;
+    }
+    const int nSamp = std::max(1, static_cast<int>(std::llround(durSec * sr)));
+    const int sOn = std::max(0, static_cast<int>(std::llround(onSec * sr)));
+    PedalBusSwitchStepV2 busStep;
+    busStep.prepare(kPedalBusSwitchStepV2, sr);
+    std::vector<double> out(static_cast<std::size_t>(nSamp), 0.0);
+    for (int i = 0; i < nSamp; ++i)
+    {
+        if (i == sOn)
+        {
+            busStep.triggerOn();
+        }
+        out[static_cast<std::size_t>(i)] = busStep.processSample();
+    }
+    std::ofstream ofs(outPath, std::ios::binary);
+    if (!ofs)
+    {
+        std::cerr << "Failed to open output file: " << outPath << "\n";
+        return 1;
+    }
+    ofs.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size() * sizeof(double)));
+    return 0;
+}
+
 int runProbePitch(double a4Hz, bool vintageTos, bool vintagePedalVco, const std::string& outPath)
 {
     if (outPath.empty())
@@ -369,7 +399,7 @@ int runProbePitch(double a4Hz, bool vintageTos, bool vintagePedalVco, const std:
     TOSTuningTable tos;
     tos.prepare(a4Hz, vintageTos);
     PedalVCO vco;
-    vco.setConfig(440.0, vintagePedalVco);
+    vco.setConfig(a4Hz, vintagePedalVco);
 
     std::ofstream ofs(outPath);
     if (!ofs)
@@ -488,6 +518,10 @@ int main(int argc, char* argv[])
         if (probeMode == "stringbass_ode")
         {
             return runProbeStringBassOde(midi, onSec, offSec, dur, sr, probeBleed, probeKeying, outPath);
+        }
+        if (probeMode == "pedal_bus_step")
+        {
+            return runProbePedalBusStep(onSec, dur, sr, outPath);
         }
         if (probeMode == "pitch")
         {

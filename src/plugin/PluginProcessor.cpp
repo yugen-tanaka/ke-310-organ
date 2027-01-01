@@ -51,21 +51,27 @@ void KE310AudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     rhythmbox_.prepare(fs);
     uiRhythmStartHeld_.store(false, std::memory_order_release);
     uiRhythmStopHeld_.store(false, std::memory_order_release);
+    uiEcb7thHeld_.store(false, std::memory_order_release);
+    ecb7thActive_.store(false, std::memory_order_relaxed);
+    midiCcEcb7thHeld_ = false;
+    prevEcb7thAssign_ = rawParams_.readEcb7thAssign();
     prevUiRhythmStartHeld_ = false;
     prevUiRhythmStopHeld_ = false;
     rhythmLatchedRunning_ = false;
     prevRhythmTriggerHeld_ = false;
     prevHostPlaying_ = false;
     auto rbState = rawParams_.rhythmbox.readState();
-    prevRhythmArmed_ = rbState.enabled;
+    const dsp::KE310State initOrganState = rawParams_.readEngineState();
+    prevClockArmed_ = rbState.enabled || initOrganState.ecb.enabled;
     prevRhythmBreak_ = rawParams_.readRhythmBreak();
     prevRhythmClockMode_ = rbState.clockMode;
     rbState.enabled = false;
     rhythmbox_.applyState(rbState);
+    engine_.restartElectroChordSequencer();
 
     midiRouter_.reset();
     midiRouter_.setConfig(rawParams_.readMidiConfig());
-    syncEngineAndMidiState(rawParams_.readEngineState(), midiRouter_.config());
+    syncEngineAndMidiState(initOrganState, midiRouter_.config());
 }
 
 void KE310AudioProcessor::releaseResources()
@@ -73,12 +79,16 @@ void KE310AudioProcessor::releaseResources()
     midiRouter_.handleAllNotesOff(engine_);
     uiRhythmStartHeld_.store(false, std::memory_order_release);
     uiRhythmStopHeld_.store(false, std::memory_order_release);
+    uiEcb7thHeld_.store(false, std::memory_order_release);
+    ecb7thActive_.store(false, std::memory_order_relaxed);
+    midiCcEcb7thHeld_ = false;
     prevUiRhythmStartHeld_ = false;
     prevUiRhythmStopHeld_ = false;
     rhythmLatchedRunning_ = false;
     prevRhythmTriggerHeld_ = false;
     prevHostPlaying_ = false;
     rhythmbox_.restartSequencer();
+    engine_.restartElectroChordSequencer();
 }
 
 bool KE310AudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -122,6 +132,14 @@ void KE310AudioProcessor::syncEngineAndMidiState(const dsp::KE310State& baseStat
 void KE310AudioProcessor::handleMidiController(int channel, int ccNumber, int value,
                                                const dsp::MidiRouterConfig& midiCfg) noexcept
 {
+    const auto assign = rawParams_.readEcb7thAssign();
+    if (assign.kind == Ecb7thMidiAssign::Kind::Cc && ccNumber == assign.ccNumber)
+    {
+        midiCcEcb7thHeld_ = (value >= 64);
+        // Consume assigned CC exclusively so e.g. CC#64/CC#11/CC#7 won't double-trigger organ functions
+        return;
+    }
+
     if (ccNumber == 11) // Expression Pedal
     {
         cc11Expression_ = static_cast<double>(std::clamp(value, 0, 127)) / 127.0;
@@ -133,7 +151,7 @@ void KE310AudioProcessor::handleMidiController(int channel, int ccNumber, int va
     else if (ccNumber == 64) // Sustain / Knee Sustainer
     {
         const bool down = (value >= 64);
-        if (midiCfg.mode == dsp::MidiMode::SingleKeyboardSplit)
+        if (midiCfg.mode != dsp::MidiMode::MultiChannel)
         {
             if (midiCfg.splitInputChannel == dsp::kMidiChannelOmni || midiCfg.splitInputChannel == channel)
             {
@@ -156,7 +174,29 @@ void KE310AudioProcessor::handleMidiController(int channel, int ccNumber, int va
     }
     else if (ccNumber == 120 || ccNumber == 123)
     {
+        midiCcEcb7thHeld_ = false;
         midiRouter_.handleAllNotesOff(engine_);
+    }
+}
+
+void KE310AudioProcessor::handleMidiPitchWheel(int pitchWheelValue) noexcept
+{
+    const auto assign = rawParams_.readEcb7thAssign();
+    constexpr int kCenter = 8192;
+    constexpr int kDeadzone = 1024; // ~12.5% travel
+    switch (assign.kind)
+    {
+        case Ecb7thMidiAssign::Kind::PitchBendAny:
+            midiCcEcb7thHeld_ = (std::abs(pitchWheelValue - kCenter) >= kDeadzone);
+            break;
+        case Ecb7thMidiAssign::Kind::PitchBendUp:
+            midiCcEcb7thHeld_ = (pitchWheelValue >= kCenter + kDeadzone);
+            break;
+        case Ecb7thMidiAssign::Kind::PitchBendDown:
+            midiCcEcb7thHeld_ = (pitchWheelValue <= kCenter - kDeadzone);
+            break;
+        default:
+            break;
     }
 }
 
@@ -180,7 +220,7 @@ void KE310AudioProcessor::renderChunk(int startSample,
     while (offset < numSamples)
     {
         const int n = std::min(scratchCap, numSamples - offset);
-        engine_.processBlock(n, mixScratch_.data(), rotorScratch_.data(), statScratch_.data());
+        engine_.processBlock(n, mixScratch_.data(), rotorScratch_.data(), statScratch_.data(), subHost);
         rotarySpeaker_.processBlock(n, rotorScratch_.data(), rotorLScratch_.data(), rotorRScratch_.data());
         rhythmbox_.processBlock(rhythmMonoScratch_.data(), n, subHost);
 
@@ -269,6 +309,11 @@ void KE310AudioProcessor::setRhythmStopHeldFromUi(bool held) noexcept
     uiRhythmStopHeld_.store(held, std::memory_order_release);
 }
 
+void KE310AudioProcessor::setEcb7thBarHeldFromUi(bool held) noexcept
+{
+    uiEcb7thHeld_.store(held, std::memory_order_release);
+}
+
 bool KE310AudioProcessor::isStandaloneMode() const noexcept
 {
     return forceStandaloneForTest_ || (wrapperType == wrapperType_Standalone);
@@ -281,7 +326,7 @@ bool KE310AudioProcessor::updateRhythmGateState(bool rhythmArmed,
                                                 bool uiStopHeld) noexcept
 {
     const bool triggerHeld = engine_.isPedalHeld()
-                          || engine_.hasHeldLowerNoteInRange(36, 72)
+                          || engine_.hasHeldLowerNoteInRange(dsp::kLowerAccompMinMidi, dsp::kLowerAccompMaxMidi)
                           || uiStartHeld;
     bool effectiveRunning = false;
 
@@ -291,6 +336,7 @@ bool KE310AudioProcessor::updateRhythmGateState(bool rhythmArmed,
         if (prevRhythmTriggerHeld_ && breakOn)
         {
             rhythmbox_.restartSequencer();
+            engine_.restartElectroChordSequencer();
         }
         effectiveRunning = false;
     }
@@ -300,6 +346,7 @@ bool KE310AudioProcessor::updateRhythmGateState(bool rhythmArmed,
         if (!triggerHeld && prevRhythmTriggerHeld_)
         {
             rhythmbox_.restartSequencer();
+            engine_.restartElectroChordSequencer();
         }
         effectiveRunning = triggerHeld;
     }
@@ -343,7 +390,6 @@ void KE310AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     const dsp::KE310State baseState = rawParams_.readEngineState();
     const dsp::MidiRouterConfig midiCfg = rawParams_.readMidiConfig();
     rotarySpeaker_.setConfig(rawParams_.readRotaryConfig());
-    syncEngineAndMidiState(baseState, midiCfg);
 
     auto rbBaseState = rawParams_.rhythmbox.readState();
     if (std::popcount(rbBaseState.patternMask) > 1)
@@ -352,11 +398,23 @@ void KE310AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     }
     const bool hasPattern = (rbBaseState.patternMask != 0u);
     const bool rbArmed = rbBaseState.enabled;
+    const bool ecbEnabled = baseState.ecb.enabled;
+    const bool clockArmed = rbArmed || ecbEnabled;
+    const std::size_t ecbPatternIdx = hasPattern
+        ? static_cast<std::size_t>(std::countr_zero(rbBaseState.patternMask))
+        : 0u;
     const bool rbBreak = rawParams_.readRhythmBreak();
     const int rbOutMode = rawParams_.readRhythmOutputBus();
     const int rbListenCh = rawParams_.rhythmbox.readMidiChannel();
+    const auto ecb7thAssign = rawParams_.readEcb7thAssign();
+    if (ecb7thAssign != prevEcb7thAssign_)
+    {
+        midiCcEcb7thHeld_ = false;
+        prevEcb7thAssign_ = ecb7thAssign;
+    }
     const bool uiStartHeld = uiRhythmStartHeld_.load(std::memory_order_acquire);
     const bool uiStopHeld = uiRhythmStopHeld_.load(std::memory_order_acquire);
+    const bool ui7thHeld = uiEcb7thHeld_.load(std::memory_order_acquire);
 
     ke310::rhythmbox::HostTransportInfo host{};
     if (!isStandaloneMode())
@@ -385,16 +443,19 @@ void KE310AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     {
         rhythmLatchedRunning_ = false;
         rhythmbox_.restartSequencer();
+        engine_.restartElectroChordSequencer();
     }
-    if (!rbArmed && prevRhythmArmed_)
+    if (!clockArmed && prevClockArmed_)
     {
         rhythmLatchedRunning_ = false;
         rhythmbox_.restartSequencer();
+        engine_.restartElectroChordSequencer();
     }
     if (rbBreak && !prevRhythmBreak_)
     {
         rhythmLatchedRunning_ = false;
         rhythmbox_.restartSequencer();
+        engine_.restartElectroChordSequencer();
     }
 
     if (rbBaseState.clockMode == ke310::rhythmbox::ClockMode::HostSync && host.hasTransport)
@@ -403,11 +464,12 @@ void KE310AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         {
             rhythmLatchedRunning_ = false;
             rhythmbox_.restartSequencer();
+            engine_.restartElectroChordSequencer();
         }
         else if (((host.isPlaying && !prevHostPlaying_) ||
-                  (rbArmed && !prevRhythmArmed_ && host.isPlaying) ||
+                  (clockArmed && !prevClockArmed_ && host.isPlaying) ||
                   (prevRhythmClockMode_ != ke310::rhythmbox::ClockMode::HostSync && host.isPlaying)) &&
-                 rbArmed && hasPattern && !rbBreak && !uiStopHeld)
+                 clockArmed && hasPattern && !rbBreak && !uiStopHeld)
         {
             rhythmLatchedRunning_ = true;
         }
@@ -415,7 +477,7 @@ void KE310AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     prevUiRhythmStartHeld_ = uiStartHeld;
     prevUiRhythmStopHeld_ = uiStopHeld;
-    prevRhythmArmed_ = rbArmed;
+    prevClockArmed_ = clockArmed;
     prevRhythmBreak_ = rbBreak;
     prevHostPlaying_ = host.hasTransport && host.isPlaying;
     prevRhythmClockMode_ = rbBaseState.clockMode;
@@ -432,8 +494,33 @@ void KE310AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         {
             effectiveRbState.clockMode = ke310::rhythmbox::ClockMode::TempoSync;
         }
-        effectiveRbState.enabled = updateRhythmGateState(rbArmed, hasPattern, rbBreak, uiStartHeld, uiStopHeld);
+        const bool clockRunning = updateRhythmGateState(clockArmed, hasPattern, rbBreak, uiStartHeld, uiStopHeld);
+        effectiveRbState.enabled = rbArmed && clockRunning;
         rhythmbox_.applyState(effectiveRbState);
+
+        dsp::KE310State effOrganState = baseState;
+        effOrganState.ecb.patternIndex = ecbPatternIdx;
+        effOrganState.ecb.bpm = effectiveRbState.bpm;
+        effOrganState.ecb.clockMode = effectiveRbState.clockMode;
+        effOrganState.ecb.clockRunning = ecbEnabled && clockRunning;
+        effOrganState.ecb.breakActive = rbBreak;
+        const bool eff7th = baseState.ecb.seventhBarHeld || ui7thHeld || midiCcEcb7thHeld_;
+        effOrganState.ecb.seventhBarHeld = eff7th;
+        syncEngineAndMidiState(effOrganState, midiCfg);
+        ecb7thActive_.store(engine_.electroChordEngine().isSeventhActive(), std::memory_order_relaxed);
+
+        // Keep phase locked when joining mid-stream (e.g., ECB turned ON while RHYTHM is already running or vice versa)
+        if (effectiveRbState.enabled && effOrganState.ecb.clockRunning)
+        {
+            if (rhythmbox_.isSequencerRunning() && !engine_.electroChordEngine().isSequencerRunning())
+            {
+                engine_.electroChordEngine().syncClockToBeatPosition(rhythmbox_.currentBeatPosition());
+            }
+            else if (engine_.electroChordEngine().isSequencerRunning() && !rhythmbox_.isSequencerRunning())
+            {
+                rhythmbox_.syncClockToBeatPosition(engine_.electroChordEngine().currentBeatPosition());
+            }
+        }
     };
     applyEffectiveRb();
 
@@ -473,16 +560,31 @@ void KE310AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
         {
             midiRouter_.handleAllNotesOff(engine_);
+            midiCcEcb7thHeld_ = false;
+            ecb7thActive_.store(false, std::memory_order_relaxed);
             rhythmLatchedRunning_ = false;
             prevRhythmTriggerHeld_ = false;
             rhythmbox_.restartSequencer();
+            engine_.restartElectroChordSequencer();
             effectiveRbState.enabled = false;
             rhythmbox_.applyState(effectiveRbState);
+            dsp::KE310State offState = baseState;
+            offState.ecb.patternIndex = ecbPatternIdx;
+            offState.ecb.bpm = effectiveRbState.bpm;
+            offState.ecb.clockMode = effectiveRbState.clockMode;
+            offState.ecb.clockRunning = false;
+            offState.ecb.breakActive = rbBreak;
+            offState.ecb.seventhBarHeld = false;
+            syncEngineAndMidiState(offState, midiCfg);
         }
         else if (msg.isController())
         {
             handleMidiController(msg.getChannel(), msg.getControllerNumber(), msg.getControllerValue(), midiCfg);
-            syncEngineAndMidiState(baseState, midiCfg);
+            applyEffectiveRb();
+        }
+        else if (msg.isPitchWheel())
+        {
+            handleMidiPitchWheel(msg.getPitchWheelValue());
             applyEffectiveRb();
         }
     }

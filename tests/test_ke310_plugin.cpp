@@ -355,6 +355,84 @@ TEST_CASE("Plugin 5. Custom KE-310 Retro GUI Editor instantiation, APVTS sync & 
     REQUIRE(organEditor->rhythmPanel().rhythmStopButton().getWidth() >= 26);
     REQUIRE(organEditor->rhythmPanel().getLocalBounds().contains(organEditor->rhythmPanel().rhythmStartButton().getBounds()));
     REQUIRE(organEditor->rhythmPanel().getLocalBounds().contains(organEditor->rhythmPanel().rhythmStopButton().getBounds()));
+    auto checkEmbeddedControlsLayout = [&](const char* label)
+    {
+        INFO("Layout check at " << label);
+        auto& rp = organEditor->rhythmPanel();
+        const auto rpBounds = rp.getLocalBounds();
+        std::vector<juce::Component*> controls = {
+            &rp.ecbVolumeSlider(),
+            &rp.ecbPianoButton(),
+            &rp.ecbBanjoButton(),
+            &rp.ecbBass15Button(),
+            &rp.ecbBassPatternButton(),
+            &rp.ecbConstantButton(),
+            &rp.ecbMemoryButton(),
+            &rp.ecbModeButton(),
+            &rp.ecbEnableButton(),
+            &rp.ecbSeventhBarButton(),
+            &rp.breakButton(),
+            &rp.variationSquareButton(),
+            &rp.rhythmButton(),
+            &rp.rhythmStartButton(),
+            &rp.rhythmStopButton(),
+            &rp.multiPatternButton()
+        };
+        for (std::size_t i = 0; i < controls.size(); ++i)
+        {
+            REQUIRE(controls[i]->isVisible());
+            REQUIRE(!controls[i]->getBounds().isEmpty());
+            REQUIRE(rpBounds.contains(controls[i]->getBounds()));
+            for (std::size_t j = i + 1; j < controls.size(); ++j)
+            {
+                REQUIRE_FALSE(controls[i]->getBounds().intersects(controls[j]->getBounds()));
+            }
+        }
+        REQUIRE(rp.ecbPianoButton().getWidth() >= 28);
+        REQUIRE(rp.ecbEnableButton().getWidth() >= 28);
+        REQUIRE(rp.ecbSeventhBarButton().getWidth() >= 90);
+        REQUIRE(rp.ecbSeventhBarButton().getHeight() >= 30);
+    };
+    checkEmbeddedControlsLayout("1200x760");
+    {
+        auto& rp = organEditor->rhythmPanel();
+        const std::array<ke310::ui::PatternPushButton*, 8> ecbBtnsBefore = {
+            &rp.ecbPianoButton(),
+            &rp.ecbBanjoButton(),
+            &rp.ecbBass15Button(),
+            &rp.ecbBassPatternButton(),
+            &rp.ecbConstantButton(),
+            &rp.ecbMemoryButton(),
+            &rp.ecbModeButton(),
+            &rp.ecbEnableButton()
+        };
+        std::array<juce::Rectangle<int>, 8> ecbBoundsBefore{};
+        for (std::size_t i = 0; i < ecbBtnsBefore.size(); ++i)
+        {
+            ecbBoundsBefore[i] = ecbBtnsBefore[i]->getBounds();
+        }
+        for (int tick = 0; tick < 5; ++tick)
+        {
+            rp.tickTimerForTest();
+        }
+        const std::array<ke310::ui::PatternPushButton*, 8> ecbBtnsAfter = {
+            &rp.ecbPianoButton(),
+            &rp.ecbBanjoButton(),
+            &rp.ecbBass15Button(),
+            &rp.ecbBassPatternButton(),
+            &rp.ecbConstantButton(),
+            &rp.ecbMemoryButton(),
+            &rp.ecbModeButton(),
+            &rp.ecbEnableButton()
+        };
+        for (std::size_t i = 0; i < ecbBtnsAfter.size(); ++i)
+        {
+            REQUIRE(ecbBtnsAfter[i] == ecbBtnsBefore[i]);
+            REQUIRE(ecbBtnsAfter[i]->getBounds() == ecbBoundsBefore[i]);
+        }
+        checkEmbeddedControlsLayout("1200x760 after timer ticks");
+        REQUIRE(rp.ecbVolumeSlider().getTextFromValue(0.85) == "85%");
+    }
     REQUIRE(TelemetryDisplay::formatVoiceText(0, 0, -1) == "UP:0   LO:0   PED:--");
     REQUIRE(TelemetryDisplay::formatVoiceText(4, 2, 36) == "UP:4   LO:2   PED:C2");
 
@@ -369,29 +447,35 @@ TEST_CASE("Plugin 5. Custom KE-310 Retro GUI Editor instantiation, APVTS sync & 
     REQUIRE(img.getPixelAt(20, 110) != img.getPixelAt(200, 250));
     REQUIRE(img.getPixelAt(20, 110) != img.getPixelAt(200, 420));
 
-    // Export main & Settings screenshots to research/reports/figures/ when running inside repo tree
-    juce::File probeDir = juce::File::getCurrentWorkingDirectory();
-    juce::File reportsDir;
-    for (int depth = 0; depth < 4; ++depth)
+    // Export main & Settings screenshots when KE310_SCREENSHOT_DIR is set or research/reports exists
+    juce::File screenshotDir;
+    if (const auto envDir = juce::SystemStats::getEnvironmentVariable("KE310_SCREENSHOT_DIR", {}); envDir.isNotEmpty())
     {
-        auto candidate = probeDir.getChildFile("research/reports");
-        if (candidate.isDirectory())
+        screenshotDir = juce::File(envDir);
+    }
+    else
+    {
+        juce::File probeDir = juce::File::getCurrentWorkingDirectory();
+        for (int depth = 0; depth < 4; ++depth)
         {
-            reportsDir = candidate;
-            break;
+            auto candidate = probeDir.getChildFile("research/reports/figures");
+            if (candidate.getParentDirectory().isDirectory())
+            {
+                screenshotDir = candidate;
+                break;
+            }
+            probeDir = probeDir.getParentDirectory();
         }
-        probeDir = probeDir.getParentDirectory();
     }
 
     auto exportPng = [&](const juce::String& fileName, const juce::Image& srcImg)
     {
-        if (!reportsDir.isDirectory())
+        if (screenshotDir == juce::File())
         {
             return;
         }
-        auto figuresDir = reportsDir.getChildFile("figures");
-        figuresDir.createDirectory();
-        auto outPng = figuresDir.getChildFile(fileName);
+        screenshotDir.createDirectory();
+        auto outPng = screenshotDir.getChildFile(fileName);
         outPng.deleteFile();
         juce::FileOutputStream stream(outPng);
         REQUIRE(stream.openedOk());
@@ -425,12 +509,14 @@ TEST_CASE("Plugin 5. Custom KE-310 Retro GUI Editor instantiation, APVTS sync & 
     REQUIRE(organEditor->rhythmPanel().rhythmStopButton().getWidth() >= 26);
     REQUIRE(organEditor->rhythmPanel().getLocalBounds().contains(organEditor->rhythmPanel().rhythmStartButton().getBounds()));
     REQUIRE(organEditor->rhythmPanel().getLocalBounds().contains(organEditor->rhythmPanel().rhythmStopButton().getBounds()));
+    checkEmbeddedControlsLayout("1000x640");
     juce::Image resizedMainImg(juce::Image::ARGB, organEditor->getWidth(), organEditor->getHeight(), true);
     {
         juce::Graphics rg(resizedMainImg);
         organEditor->paintEntireComponent(rg, true);
     }
     REQUIRE(!resizedMainImg.isNull());
+    exportPng("08b_ke310_plugin_gui_1000x640.png", resizedMainImg);
 
     organEditor->setSettingsVisible(true);
     juce::Image resizedSettingsImg(juce::Image::ARGB, organEditor->getWidth(), organEditor->getHeight(), true);
@@ -574,6 +660,7 @@ TEST_CASE("Plugin 7. Embedded KE Rhythmbox RHYTHM synchro-start, BREAK gate, ENS
     setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbSyncMode, 0.0f); // Internal 106.8 BPM
 
     midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.0f), 0);  // Upper C4
+    midi.addEvent(juce::MidiMessage::noteOn(2, 73, 1.0f), 5);  // Lower C#5 (just above C2..C5)
     midi.addEvent(juce::MidiMessage::noteOn(2, 84, 1.0f), 10); // Lower C6 (outside C2..C5)
     proc.processBlock(buf, midi);
     REQUIRE(!proc.readRhythmTelemetry().lamp.isRunning);
@@ -583,12 +670,13 @@ TEST_CASE("Plugin 7. Embedded KE Rhythmbox RHYTHM synchro-start, BREAK gate, ENS
 
     midi.clear();
     midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+    midi.addEvent(juce::MidiMessage::noteOff(2, 73), 0);
     midi.addEvent(juce::MidiMessage::noteOff(2, 84), 0);
     proc.processBlock(buf, midi);
 
-    // 2) Press Lower C3 (Ch 2, MIDI 48 in C2..C5): synchro-start latches rhythm ON even after release!
+    // 2) Lower C2 (MIDI 36, lower edge of C2..C5) triggers synchro-start and latches rhythm ON
     midi.clear();
-    midi.addEvent(juce::MidiMessage::noteOn(2, 48, 1.0f), 0);
+    midi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0);
     proc.processBlock(buf, midi);
     REQUIRE(proc.readRhythmTelemetry().lamp.isRunning);
     REQUIRE(busRms(proc, buf, 0) > 0.005f); // Main Mix receives Stationary post-ensemble rhythm
@@ -597,7 +685,7 @@ TEST_CASE("Plugin 7. Embedded KE Rhythmbox RHYTHM synchro-start, BREAK gate, ENS
     REQUIRE(busRms(proc, buf, 3) < 1e-6f);  // Dedicated Rhythm Out stays silent in Mode 0
 
     midi.clear();
-    midi.addEvent(juce::MidiMessage::noteOff(2, 48), 0);
+    midi.addEvent(juce::MidiMessage::noteOff(2, 36), 0);
     proc.processBlock(buf, midi);
     REQUIRE(proc.readRhythmTelemetry().lamp.isRunning);
 
@@ -613,7 +701,7 @@ TEST_CASE("Plugin 7. Embedded KE Rhythmbox RHYTHM synchro-start, BREAK gate, ENS
         proc.processBlock(buf, midi);
     }
 
-    // 3) BREAK ON + RHYTHM ON: plays ONLY while Pedal or Lower (C2..C5) is held, restarting from Beat 1 (step 0)
+    // 3) BREAK ON + RHYTHM ON: plays ONLY while Pedal (C2..C3) or Lower (C2..C5) is held, restarting from Beat 1 (step 0)
     setParamUnnorm(apvts, param_ids::rbBreak, 1.0f);
     setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 1.0f);
     proc.processBlock(buf, midi);
@@ -632,6 +720,20 @@ TEST_CASE("Plugin 7. Embedded KE Rhythmbox RHYTHM synchro-start, BREAK gate, ENS
 
     // Release Pedal C2 -> stops immediately and resets back to Beat 1 on next press
     midi.addEvent(juce::MidiMessage::noteOff(3, 36), 0);
+    proc.processBlock(buf, midi);
+    REQUIRE(!proc.readRhythmTelemetry().lamp.isRunning);
+    midi.clear();
+    for (int b = 0; b < 40; ++b)
+    {
+        proc.processBlock(buf, midi);
+    }
+
+    midi.addEvent(juce::MidiMessage::noteOn(3, 48, 1.0f), 0); // Pedal C3 (upper edge of Pedal)
+    proc.processBlock(buf, midi);
+    REQUIRE(proc.readRhythmTelemetry().lamp.isRunning);
+    REQUIRE(proc.readRhythmTelemetry().lamp.currentStep == 0);
+    midi.clear();
+    midi.addEvent(juce::MidiMessage::noteOff(3, 48), 0);
     proc.processBlock(buf, midi);
     REQUIRE(!proc.readRhythmTelemetry().lamp.isRunning);
     midi.clear();
@@ -947,4 +1049,649 @@ TEST_CASE("Plugin 9. Embedded Rhythmbox follows Total Volume on Main and Para-ou
     REQUIRE(p2_zero < 1e-6f);
     REQUIRE(measureKickRms(2.0f, 1.0f, 0) < 1e-6f);
     REQUIRE(measureKickRms(2.0f, 1.0f, 2) < 1e-6f);
+}
+
+TEST_CASE("Plugin 10. Electro Chord Bass II APVTS integration, routing, modes, bass & state", "[plugin][ecb2]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+
+    auto pump = [](KE310AudioProcessor& proc, juce::AudioBuffer<float>& buf, int blocks,
+                   juce::MidiBuffer midi = {})
+    {
+        for (int i = 0; i < blocks; ++i)
+        {
+            proc.processBlock(buf, midi);
+            midi.clear();
+        }
+    };
+
+    // 1) XML state round-trip & factory preset isolation for all 9 ECB2 params
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::ecbEnabled,     1.0f);
+        setParamUnnorm(apvts, param_ids::ecbSingle,      1.0f);
+        setParamUnnorm(apvts, param_ids::ecbPiano,       0.0f);
+        setParamUnnorm(apvts, param_ids::ecbBanjo,       1.0f);
+        setParamUnnorm(apvts, param_ids::ecbBass15,      1.0f);
+        setParamUnnorm(apvts, param_ids::ecbBassPattern, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbMemory,      1.0f);
+        setParamUnnorm(apvts, param_ids::ecbConstant,    1.0f);
+        setParamUnnorm(apvts, param_ids::ecbVolume,      0.42f);
+
+        juce::MemoryBlock blob;
+        proc.getStateInformation(blob);
+
+        // Switching organ registration preset must NOT clobber ECB2 settings
+        proc.setCurrentProgram(10);
+        REQUIRE(apvts.getParameter(param_ids::ecbEnabled)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbSingle)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbBanjo)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbBassPattern)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbMemory)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbConstant)->getValue() > 0.5f);
+        auto* volP = apvts.getParameter(param_ids::ecbVolume);
+        REQUIRE(volP->convertFrom0to1(volP->getValue()) == Catch::Approx(0.42f).margin(1e-2f));
+
+        // Mutate and restore via XML blob
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 0.0f);
+        setParamUnnorm(apvts, param_ids::ecbSingle,  0.0f);
+        setParamUnnorm(apvts, param_ids::ecbPiano,   1.0f);
+        setParamUnnorm(apvts, param_ids::ecbBanjo,   0.0f);
+        setParamUnnorm(apvts, param_ids::ecbVolume,  0.90f);
+
+        proc.setStateInformation(blob.getData(), static_cast<int>(blob.getSize()));
+        REQUIRE(apvts.getParameter(param_ids::ecbEnabled)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbSingle)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbPiano)->getValue() < 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbBanjo)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbBass15)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbBassPattern)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbMemory)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecbConstant)->getValue() > 0.5f);
+        REQUIRE(volP->convertFrom0to1(volP->getValue()) == Catch::Approx(0.42f).margin(1e-2f));
+    }
+
+    // 2) SINGLE mode mutes Lower organ on Rotor Bus 1, outputs ECB2 on Stationary Bus 2;
+    //    NORMAL mode layers Lower organ (Rotor Bus 1) + ECB2 (Stationary Bus 2)
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::upperTibia8, 0.0f);
+        setParamUnnorm(apvts, param_ids::lowerTibia8, 1.0f); // Lower Tibia 8' -> Rotor Bus 1
+        setParamUnnorm(apvts, param_ids::ensemble, 0.0f);
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbConstant, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbPiano, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbBanjo, 0.0f);
+        setParamUnnorm(apvts, param_ids::ecbVolume, 1.0f);
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 0.0f); // Drumless ECB2
+        setParamUnnorm(apvts, param_ids::rbOutputBus, 2.0f); // Isolate drums on Bus 3
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+
+        // SINGLE mode: Lower C2 (36) -> Major chord on Stationary Bus 2, Rotor Bus 1 muted
+        setParamUnnorm(apvts, param_ids::ecbSingle, 1.0f);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0);
+        pump(proc, buf, 4, midi);
+        REQUIRE(busRms(proc, buf, 1) < 1e-5f); // Lower organ muted in SINGLE
+        REQUIRE(busRms(proc, buf, 2) > 0.002f); // ECB2 chord on Stationary
+        REQUIRE(busRms(proc, buf, 3) < 1e-6f); // Drums OFF
+
+        // Volume scaling: ecb_volume = 0.0 silences chord bus
+        const float fullChordRms = busRms(proc, buf, 2);
+        setParamUnnorm(apvts, param_ids::ecbVolume, 0.0f);
+        pump(proc, buf, 3);
+        REQUIRE(busRms(proc, buf, 2) < fullChordRms * 0.05f);
+        setParamUnnorm(apvts, param_ids::ecbVolume, 1.0f);
+
+        // Release C2 with SINGLE-MEMO OFF -> decays to silent
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(2, 36), 0);
+        pump(proc, buf, 40, midi);
+        REQUIRE(busRms(proc, buf, 2) < 1e-3f);
+
+        // SINGLE-MEMO ON + BREAK OFF -> keeps sounding after release
+        setParamUnnorm(apvts, param_ids::ecbMemory, 1.0f);
+        setParamUnnorm(apvts, param_ids::rbBreak, 0.0f);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0);
+        pump(proc, buf, 4, midi);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(2, 36), 0);
+        pump(proc, buf, 40, midi);
+        REQUIRE(busRms(proc, buf, 2) > 0.002f);
+
+        // BREAK ON disables SINGLE-MEMO -> stops on release
+        setParamUnnorm(apvts, param_ids::rbBreak, 1.0f);
+        pump(proc, buf, 40);
+        REQUIRE(busRms(proc, buf, 2) < 1e-3f);
+        setParamUnnorm(apvts, param_ids::rbBreak, 0.0f);
+
+        // NORMAL mode: Lower C4-E4-G4 chord layers Lower organ (Rotor Bus 1) + ECB2 (Stationary Bus 2)
+        setParamUnnorm(apvts, param_ids::ecbSingle, 0.0f);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(2, 48, 1.0f), 0);
+        midi.addEvent(juce::MidiMessage::noteOn(2, 52, 1.0f), 0);
+        midi.addEvent(juce::MidiMessage::noteOn(2, 55, 1.0f), 0);
+        pump(proc, buf, 4, midi);
+        REQUIRE(busRms(proc, buf, 1) > 0.002f); // Lower organ active in NORMAL
+        REQUIRE(busRms(proc, buf, 2) > 0.002f); // ECB2 active on Stationary
+
+        // Memory is ignored in NORMAL mode -> release silences ECB2
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(2, 48), 0);
+        midi.addEvent(juce::MidiMessage::noteOff(2, 52), 0);
+        midi.addEvent(juce::MidiMessage::noteOff(2, 55), 0);
+        pump(proc, buf, 40, midi);
+        REQUIRE(busRms(proc, buf, 2) < 1e-3f);
+    }
+
+    // 3) ELECTRO-BASS requires Pedal tone lever ON; drumless AutoRhythm runs without RHYTHM ON
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::upperTibia8, 0.0f);
+        setParamUnnorm(apvts, param_ids::organSilent, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbSingle, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbPiano, 0.0f);
+        setParamUnnorm(apvts, param_ids::ecbBanjo, 0.0f);
+        setParamUnnorm(apvts, param_ids::ecbConstant, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbBass15, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbBassPattern, 1.0f); // PATTERN priority
+        setParamUnnorm(apvts, param_ids::pedalBourdon16, 0.0f);
+        setParamUnnorm(apvts, param_ids::pedalMajorFlute8, 0.0f);
+        setParamUnnorm(apvts, param_ids::pedalStringBass, 0.0f);
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 0.0f);
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0); // C2 Maj
+        pump(proc, buf, 4, midi);
+        REQUIRE(busRms(proc, buf, 2) < 1e-5f); // All Pedal tone levers OFF -> auto-bass silent
+
+        // Enable Bourdon 16' -> auto-bass sounds
+        setParamUnnorm(apvts, param_ids::pedalBourdon16, 1.0f);
+        pump(proc, buf, 4);
+        REQUIRE(busRms(proc, buf, 2) > 0.002f);
+
+        // Drumless AutoRhythm: fresh processor with RHYTHM OFF, ECB ON, CONSTANT OFF triggers chord hits on beat 1+
+        KE310AudioProcessor autoProc;
+        autoProc.prepareToPlay(48000.0, 512);
+        auto& autoApvts = autoProc.apvts();
+        setParamUnnorm(autoApvts, param_ids::upperTibia8, 0.0f);
+        setParamUnnorm(autoApvts, param_ids::organSilent, 1.0f);
+        setParamUnnorm(autoApvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(autoApvts, param_ids::ecbSingle, 1.0f);
+        setParamUnnorm(autoApvts, param_ids::ecbPiano, 1.0f);
+        setParamUnnorm(autoApvts, param_ids::ecbBanjo, 0.0f);
+        setParamUnnorm(autoApvts, param_ids::ecbConstant, 0.0f);
+        setParamUnnorm(autoApvts, param_ids::ecbVolume, 1.0f);
+        setParamUnnorm(autoApvts, param_ids::rbOutputBus, 2.0f);
+        setParamUnnorm(autoApvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 0.0f);
+        setParamUnnorm(autoApvts, ke310::rhythmbox_plugin::param_ids::rbSyncMode, 0.0f);
+
+        juce::AudioBuffer<float> autoBuf(autoProc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer autoMidi;
+        autoMidi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0);
+        autoProc.processBlock(autoBuf, autoMidi);
+        float maxStat = busRms(autoProc, autoBuf, 2);
+        float maxDrum = busRms(autoProc, autoBuf, 3);
+        autoMidi.clear();
+        for (int b = 0; b < 90; ++b) // ~0.96 s (> 1.7 beats @ 106.8 BPM)
+        {
+            autoProc.processBlock(autoBuf, autoMidi);
+            maxStat = std::max(maxStat, busRms(autoProc, autoBuf, 2));
+            maxDrum = std::max(maxDrum, busRms(autoProc, autoBuf, 3));
+        }
+        REQUIRE(maxStat > 0.002f);
+        REQUIRE(maxDrum < 1e-6f); // Drums remain completely silent
+    }
+}
+
+TEST_CASE("Plugin 11. Electro Chord Bass II sample-locked phase sync across mid-stream toggles & HostSync STOP", "[plugin][ecb2][sync]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+
+    auto pump = [](KE310AudioProcessor& proc, juce::AudioBuffer<float>& buf, int blocks,
+                   juce::MidiBuffer midi = {})
+    {
+        for (int i = 0; i < blocks; ++i)
+        {
+            proc.processBlock(buf, midi);
+            midi.clear();
+        }
+    };
+
+    // 1) User reproduction: ECB ON + SINGLE + SINGLE-MEMO + RHYTHM ON -> run -> ECB OFF -> STOP -> START -> mid-beat ECB ON
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::upperTibia8, 0.0f);
+        setParamUnnorm(apvts, param_ids::organSilent, 1.0f);
+        setParamUnnorm(apvts, param_ids::rbOutputBus, 2.0f); // Isolate drums on Bus 3, ECB2 on Bus 2
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbSyncMode, 0.0f); // Internal 106.8 BPM
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbSingle, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbMemory, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbPiano, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbVolume, 1.0f);
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0);
+        pump(proc, buf, 4, midi);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(2, 36), 0);
+        pump(proc, buf, 40, midi); // Both running together with SINGLE-MEMO
+
+        REQUIRE(proc.rhythmBeatPositionForTest() == Catch::Approx(proc.ecbBeatPositionForTest()).margin(1e-9));
+
+        // Turn ECB OFF, press STOP, release STOP
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 0.0f);
+        pump(proc, buf, 4);
+        proc.setRhythmStopHeldFromUi(true);
+        pump(proc, buf, 2);
+        proc.setRhythmStopHeldFromUi(false);
+        pump(proc, buf, 2);
+
+        // Start rhythm alone and advance ~0.75 s (~70 blocks) mid-beat
+        proc.setRhythmStartHeldFromUi(true);
+        pump(proc, buf, 1);
+        proc.setRhythmStartHeldFromUi(false);
+        pump(proc, buf, 70);
+        REQUIRE(proc.readRhythmTelemetry().lamp.isRunning);
+        REQUIRE(proc.rhythmBeatPositionForTest() > 1.0);
+
+        // Turn ECB ON mid-beat: must phase-lock to Rhythmbox beatPos!
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        pump(proc, buf, 2);
+        REQUIRE(proc.rhythmBeatPositionForTest() == Catch::Approx(proc.ecbBeatPositionForTest()).margin(1e-9));
+
+        float maxStat = 0.0f;
+        for (int b = 0; b < 80; ++b)
+        {
+            proc.processBlock(buf, midi);
+            maxStat = std::max(maxStat, busRms(proc, buf, 2));
+        }
+        REQUIRE(maxStat > 0.002f);
+        REQUIRE(proc.rhythmBeatPositionForTest() == Catch::Approx(proc.ecbBeatPositionForTest()).margin(1e-9));
+    }
+
+    // 2) Mid-stream ECB OFF -> advance RHYTHM ~0.85 s -> ECB ON (no STOP)
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::upperTibia8, 0.0f);
+        setParamUnnorm(apvts, param_ids::organSilent, 1.0f);
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbSyncMode, 0.0f);
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbSingle, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbMemory, 1.0f);
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0);
+        pump(proc, buf, 20, midi);
+        REQUIRE(proc.rhythmBeatPositionForTest() == Catch::Approx(proc.ecbBeatPositionForTest()).margin(1e-9));
+
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 0.0f);
+        pump(proc, buf, 80); // ~0.85 s while RHYTHM keeps advancing
+        REQUIRE(proc.rhythmBeatPositionForTest() > proc.ecbBeatPositionForTest() + 0.5);
+
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        pump(proc, buf, 2);
+        REQUIRE(proc.rhythmBeatPositionForTest() == Catch::Approx(proc.ecbBeatPositionForTest()).margin(1e-9));
+    }
+
+    // 3) Reverse join: ECB ON + RHYTHM OFF -> advance ~0.75 s -> RHYTHM ON
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::upperTibia8, 0.0f);
+        setParamUnnorm(apvts, param_ids::organSilent, 1.0f);
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbSyncMode, 0.0f);
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 0.0f);
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbSingle, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbMemory, 1.0f);
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0);
+        pump(proc, buf, 70, midi); // ~0.75 s drumless ECB2
+        REQUIRE(proc.ecbBeatPositionForTest() > 1.0);
+
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 1.0f);
+        pump(proc, buf, 2);
+        REQUIRE(proc.rhythmBeatPositionForTest() == Catch::Approx(proc.ecbBeatPositionForTest()).margin(1e-9));
+    }
+
+    // 4) HostSync + DAW playing + STOP stops BOTH Rhythmbox and ECB2
+    {
+        KE310AudioProcessor proc;
+        MockOrganPlayHead playHead;
+        playHead.playing = true;
+        playHead.bpm = 120.0;
+        playHead.ppq = 0.0;
+        proc.setPlayHead(&playHead);
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::upperTibia8, 0.0f);
+        setParamUnnorm(apvts, param_ids::organSilent, 1.0f);
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbSyncMode, 2.0f); // HostSync
+        setParamUnnorm(apvts, ke310::rhythmbox_plugin::param_ids::rbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbSingle, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbMemory, 1.0f);
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(2, 36, 1.0f), 0);
+        pump(proc, buf, 4, midi);
+        REQUIRE(proc.readRhythmTelemetry().lamp.isRunning);
+        REQUIRE(proc.isEcbSequencerRunningForTest());
+
+        // Holding STOP stops BOTH Rhythmbox and ECB2 even while C2 is held
+        proc.setRhythmStopHeldFromUi(true);
+        pump(proc, buf, 2);
+        REQUIRE_FALSE(proc.readRhythmTelemetry().lamp.isRunning);
+        REQUIRE_FALSE(proc.isEcbSequencerRunningForTest());
+
+        // Release C2, then release STOP: both stay stopped even though DAW is still playing
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(2, 36), 0);
+        pump(proc, buf, 1, midi);
+        proc.setRhythmStopHeldFromUi(false);
+        pump(proc, buf, 2);
+        REQUIRE_FALSE(proc.readRhythmTelemetry().lamp.isRunning);
+        REQUIRE_FALSE(proc.isEcbSequencerRunningForTest());
+    }
+}
+
+TEST_CASE("Plugin 12. Split 2-Zone (Lower/Upper) and 7th Bar (GUI, APVTS, assignable MIDI CC)", "[plugin][split2zone][7thbar]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+
+    auto pump = [](KE310AudioProcessor& proc, juce::AudioBuffer<float>& buf, int blocks,
+                   juce::MidiBuffer midi = {})
+    {
+        for (int i = 0; i < blocks; ++i)
+        {
+            proc.processBlock(buf, midi);
+            midi.clear();
+        }
+    };
+
+    // 1) Split (2-Zone: Lo/Up): C2..B2 -> Lower Maj (no Pedal trigger!), C3..B3 -> Lower Min, C4+ -> Upper
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        setParamUnnorm(apvts, param_ids::midiMode, 2.0f); // Split (2-Zone: Lo/Up)
+        setParamUnnorm(apvts, param_ids::lowerSplitMax, 59.0f); // <= B3 Lower, >= C4 Upper
+        setParamUnnorm(apvts, param_ids::upperTibia8, 1.0f);
+        setParamUnnorm(apvts, param_ids::lowerTibia8, 0.0f);
+        setParamUnnorm(apvts, param_ids::pedalBourdon16, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbSingle, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbConstant, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbBass15, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbPiano, 1.0f);
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer midi;
+
+        // C2 (36) -> Lower C Maj, NOT Pedal (auto-bass remains active!)
+        midi.addEvent(juce::MidiMessage::noteOn(1, 36, 1.0f), 0);
+        pump(proc, buf, 4, midi);
+        REQUIRE(proc.activePedalMidi() == -1);
+        REQUIRE(proc.activeUpperNotes() == 0);
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Maj, true});
+        REQUIRE(busRms(proc, buf, 2) > 0.002f);
+
+        // C3 (48) -> Lower C Min
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1, 36), 0);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 48, 1.0f), 10);
+        pump(proc, buf, 4, midi);
+        REQUIRE(proc.activePedalMidi() == -1);
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Min, true});
+
+        // C4 (60) -> Upper melody (does not disturb ECB2 chord)
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.0f), 0);
+        pump(proc, buf, 4, midi);
+        REQUIRE(proc.activeUpperNotes() == 1);
+        REQUIRE(proc.activePedalMidi() == -1);
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Min, true});
+        REQUIRE(busRms(proc, buf, 1) > 0.002f); // Upper Tibia 8' on Rotor
+
+        // Changing lowerSplitMax while notes are held safely releases held notes (no stuck notes)
+        setParamUnnorm(apvts, param_ids::lowerSplitMax, 55.0f);
+        pump(proc, buf, 2);
+        REQUIRE(proc.activeUpperNotes() == 0);
+    }
+
+    // 2) 7th Bar: SINGLE-only, immediate upgrade + latch until next chord, 2.5x taller GUI bar, Pitch Bend & exclusive CC
+    {
+        KE310AudioProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.apvts();
+
+        auto* ccParam = apvts.getParameter(param_ids::ecb7thCc);
+        REQUIRE(ccParam != nullptr);
+        REQUIRE(ccParam->getCurrentValueAsText() == "Off (None)");
+
+        auto editor = makeScopedEditor(proc);
+        auto* organEditor = dynamic_cast<KE310AudioProcessorEditor*>(editor.get());
+        REQUIRE(organEditor != nullptr);
+        auto& ccBox = organEditor->ecb7thCcBoxForTest();
+        auto& barBtn = organEditor->rhythmPanel().ecbSeventhBarButton();
+        REQUIRE(ccBox.getItemText(0) == "Off (None)");
+        REQUIRE(ccBox.getItemText(1) == "Pitch Bend");
+        REQUIRE(ccBox.getItemText(2) == "Pitch Bend (Up)");
+        REQUIRE(ccBox.getItemText(3) == "Pitch Bend (Down)");
+
+        setParamUnnorm(apvts, param_ids::midiMode, 2.0f);
+        setParamUnnorm(apvts, param_ids::ecbEnabled, 1.0f);
+        setParamUnnorm(apvts, param_ids::ecbConstant, 1.0f);
+
+        juce::AudioBuffer<float> buf(proc.getTotalNumOutputChannels(), 512);
+        juce::MidiBuffer midi;
+
+        // 2a) NORMAL mode: 7th bar MUST have zero effect
+        setParamUnnorm(apvts, param_ids::ecbSingle, 0.0f);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 36, 1.0f), 0);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 40, 1.0f), 1);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 43, 1.0f), 2);
+        pump(proc, buf, 2, midi);
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Maj, true});
+        barBtn.triggerHoldForTest(true);
+        pump(proc, buf, 2);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Maj, true});
+        barBtn.triggerHoldForTest(false);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1, 36), 0);
+        midi.addEvent(juce::MidiMessage::noteOff(1, 40), 1);
+        midi.addEvent(juce::MidiMessage::noteOff(1, 43), 2);
+        pump(proc, buf, 2, midi);
+
+        // 2b) SINGLE mode: Default Off ignores CC#1 & Pitch Bend
+        setParamUnnorm(apvts, param_ids::ecbSingle, 1.0f);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(1, 36, 1.0f), 0); // C2 Maj
+        pump(proc, buf, 2, midi);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Maj, true});
+
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::controllerEvent(1, 1, 127), 0);
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, 14000), 1);
+        pump(proc, buf, 2, midi);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Maj, true});
+
+        // 2c) Immediate toggle on/off on current chord + latch until next chord (GUI tap & release while key held)
+        barBtn.triggerHoldForTest(true);
+        pump(proc, buf, 2);
+        REQUIRE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Dom7, true});
+        barBtn.triggerHoldForTest(false);
+        pump(proc, buf, 2);
+        REQUIRE(proc.isEcb7thBarActive()); // Stays latched after release!
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Dom7, true});
+
+        // Tapping a 2nd time cancels 7th immediately back to Maj without stopping accompaniment!
+        barBtn.triggerHoldForTest(true);
+        pump(proc, buf, 2);
+        barBtn.triggerHoldForTest(false);
+        pump(proc, buf, 2);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Maj, true});
+
+        // Tap again to re-latch, then pressing next chord F2 (41) clears the previous 7th latch -> F Maj
+        barBtn.triggerHoldForTest(true);
+        pump(proc, buf, 2);
+        barBtn.triggerHoldForTest(false);
+        pump(proc, buf, 2);
+        REQUIRE(proc.isEcb7thBarActive());
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1, 36), 0);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 41, 1.0f), 5);
+        pump(proc, buf, 2, midi);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{5, ke310::dsp::EcbChordQuality::Maj, true});
+
+        // 2d) SINGLE-MEMO: tap & release 7th bar with NO key held toggles memorized C3 Min -> Min7 -> Min!
+        setParamUnnorm(apvts, param_ids::ecbMemory, 1.0f);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1, 41), 0);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 48, 1.0f), 5); // C3 Min
+        pump(proc, buf, 2, midi);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+        pump(proc, buf, 2, midi);
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Min, true});
+
+        barBtn.triggerHoldForTest(true);
+        pump(proc, buf, 2);
+        barBtn.triggerHoldForTest(false);
+        pump(proc, buf, 2);
+        REQUIRE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Min7, true});
+
+        barBtn.triggerHoldForTest(true);
+        pump(proc, buf, 2);
+        barBtn.triggerHoldForTest(false);
+        pump(proc, buf, 2);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Min, true});
+
+        // Re-enable 7th, then next chord G2 (43) clears latch -> G Maj
+        barBtn.triggerHoldForTest(true);
+        pump(proc, buf, 2);
+        barBtn.triggerHoldForTest(false);
+        pump(proc, buf, 2);
+        REQUIRE(proc.isEcb7thBarActive());
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(1, 43, 1.0f), 0);
+        pump(proc, buf, 2, midi);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1, 43), 0);
+        pump(proc, buf, 2, midi);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{7, ke310::dsp::EcbChordQuality::Maj, true});
+
+        // 2e) End-to-end ComboBox -> Pitch Bend (Any)
+        ccBox.setSelectedItemIndex(1, juce::sendNotificationSync); // Pitch Bend
+        REQUIRE(ccParam->getCurrentValueAsText() == "Pitch Bend");
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, 13000), 0); // Up triggers
+        pump(proc, buf, 2, midi);
+        REQUIRE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{7, ke310::dsp::EcbChordQuality::Dom7, true});
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, 8192), 0); // Return to center keeps latch until next chord
+        pump(proc, buf, 2, midi);
+        REQUIRE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{7, ke310::dsp::EcbChordQuality::Dom7, true});
+
+        // Next chord C2 clears latch; Pitch Bend (Down) triggers only on down
+        ccBox.setSelectedItemIndex(3, juce::sendNotificationSync); // Pitch Bend (Down)
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(1, 36, 1.0f), 0);
+        pump(proc, buf, 2, midi);
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1, 36), 0);
+        pump(proc, buf, 2, midi);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, 13000), 0); // Up ignored in Down-only mode
+        pump(proc, buf, 2, midi);
+        REQUIRE_FALSE(proc.isEcb7thBarActive());
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, 3000), 0); // Down triggers
+        pump(proc, buf, 2, midi);
+        REQUIRE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{0, ke310::dsp::EcbChordQuality::Dom7, true});
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::pitchWheel(1, 8192), 0);
+        pump(proc, buf, 2, midi);
+
+        // 2f) Exclusive CC: assigning CC 64 (Sustain) drives 7th bar and does NOT trigger Upper Knee Sustain
+        setParamUnnorm(apvts, param_ids::upperTibia8, 1.0f);
+        setParamUnnorm(apvts, param_ids::upperSustainTime, 0.7f);
+        ccBox.setSelectedItemIndex(3 + 64, juce::sendNotificationSync); // CC 64 (Sustain)
+        REQUIRE(ccParam->getCurrentValueAsText() == "CC 64 (Sustain)");
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOn(1, 41, 1.0f), 0); // Next chord F2 clears latch
+        midi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 127), 5);
+        midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.0f), 10); // Upper C4
+        pump(proc, buf, 2, midi);
+        REQUIRE(proc.isEcb7thBarActive());
+        REQUIRE(proc.currentEcbChordForTest() == ke310::dsp::EcbChord{5, ke310::dsp::EcbChordQuality::Dom7, true});
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+        pump(proc, buf, 20, midi); // Upper C4 must decay cleanly (CC#64 consumed exclusively by 7th bar!)
+        REQUIRE(busRms(proc, buf, 1) < 1e-3f);
+
+        // 2g) Assign CC 67 (Soft Pedal) via ComboBox + APVTS automation + XML round-trip
+        ccBox.setSelectedItemIndex(3 + 67, juce::sendNotificationSync); // CC 67 (Soft Pedal)
+        REQUIRE(ccParam->getCurrentValueAsText() == "CC 67 (Soft Pedal)");
+        setParamUnnorm(apvts, param_ids::ecb7thBar, 1.0f);
+        pump(proc, buf, 2);
+        REQUIRE(proc.isEcb7thBarActive());
+
+        juce::MemoryBlock blob;
+        proc.getStateInformation(blob);
+
+        setParamUnnorm(apvts, param_ids::midiMode, 0.0f);
+        setParamUnnorm(apvts, param_ids::ecb7thBar, 0.0f);
+        ccBox.setSelectedItemIndex(0, juce::sendNotificationSync);
+        proc.setStateInformation(blob.getData(), static_cast<int>(blob.getSize()));
+        REQUIRE(apvts.getParameter(param_ids::midiMode)->getCurrentValueAsText() == "Split (2-Zone: Lo/Up)");
+        REQUIRE(apvts.getParameter(param_ids::ecb7thBar)->getValue() > 0.5f);
+        REQUIRE(apvts.getParameter(param_ids::ecb7thCc)->getCurrentValueAsText() == "CC 67 (Soft Pedal)");
+        editor.reset();
+    }
 }
