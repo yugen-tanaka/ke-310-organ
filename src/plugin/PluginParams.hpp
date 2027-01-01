@@ -108,7 +108,77 @@ inline constexpr const char* analogNoise            = "analog_noise";
 // Embedded KE Rhythmbox Organ Controls (2 organ-specific + shared params)
 inline constexpr const char* rbBreak                = ke310::rhythmbox_plugin::param_ids::rbBreak;
 inline constexpr const char* rbOutputBus            = "rb_output_bus";
+
+// Electro Chord Bass II (11)
+inline constexpr const char* ecbEnabled     = "ecb_enabled";
+inline constexpr const char* ecbSingle      = "ecb_single";
+inline constexpr const char* ecbPiano       = "ecb_piano";
+inline constexpr const char* ecbBanjo       = "ecb_banjo";
+inline constexpr const char* ecbBass15      = "ecb_bass_1_5";
+inline constexpr const char* ecbBassPattern = "ecb_bass_pattern";
+inline constexpr const char* ecbMemory      = "ecb_memory";
+inline constexpr const char* ecbConstant    = "ecb_constant";
+inline constexpr const char* ecbVolume      = "ecb_volume";
+inline constexpr const char* ecb7thBar      = "ecb_7th_bar";
+inline constexpr const char* ecb7thCc       = "ecb_7th_cc";
 } // namespace param_ids
+
+struct Ecb7thMidiAssign
+{
+    enum class Kind : int
+    {
+        Off = 0,
+        PitchBendAny = 1,
+        PitchBendUp = 2,
+        PitchBendDown = 3,
+        Cc = 4
+    };
+
+    Kind kind = Kind::Off;
+    int ccNumber = -1;
+
+    bool operator==(const Ecb7thMidiAssign&) const noexcept = default;
+};
+
+inline juce::StringArray makeEcb7thCcChoices()
+{
+    juce::StringArray arr;
+    arr.add("Off (None)");
+    arr.add("Pitch Bend");
+    arr.add("Pitch Bend (Up)");
+    arr.add("Pitch Bend (Down)");
+    for (int cc = 1; cc <= 119; ++cc)
+    {
+        juce::String label = "CC " + juce::String(cc);
+        switch (cc)
+        {
+            case 1:  label += " (Mod Wheel)"; break;
+            case 2:  label += " (Breath)"; break;
+            case 4:  label += " (Foot Ctrl)"; break;
+            case 11: label += " (Expression)"; break;
+            case 64: label += " (Sustain)"; break;
+            case 66: label += " (Sostenuto)"; break;
+            case 67: label += " (Soft Pedal)"; break;
+            case 68: label += " (Legato)"; break;
+            case 80: label += " (GP 5)"; break;
+            case 81: label += " (GP 6)"; break;
+            case 82: label += " (GP 7)"; break;
+            case 83: label += " (GP 8)"; break;
+            default: break;
+        }
+        arr.add(label);
+    }
+    return arr;
+}
+
+inline Ecb7thMidiAssign choiceIndexToEcb7thAssign(int idx) noexcept
+{
+    if (idx == 1) return {Ecb7thMidiAssign::Kind::PitchBendAny, -1};
+    if (idx == 2) return {Ecb7thMidiAssign::Kind::PitchBendUp, -1};
+    if (idx == 3) return {Ecb7thMidiAssign::Kind::PitchBendDown, -1};
+    if (idx >= 4 && idx <= 122) return {Ecb7thMidiAssign::Kind::Cc, idx - 3};
+    return {};
+}
 
 inline juce::StringArray makeRhythmOutputBusChoices()
 {
@@ -234,7 +304,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     const auto splitChChoices = makeSplitInputChannelChoices();
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{param_ids::midiMode, 1}, "MIDI Mode",
-        juce::StringArray{"Multi-Channel", "Single-Keyboard Split"}, 0));
+        juce::StringArray{"Multi-Channel", "Split (3-Zone: Ped/Lo/Up)", "Split (2-Zone: Lo/Up)"}, 0));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{param_ids::upperMidiCh, 1}, "Upper MIDI Channel", manualChChoices, 1));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
@@ -253,7 +323,7 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
 
     // Circuit Authenticity & Calibration
     addBool(param_ids::vintageTos,             "Vintage TOS Dividers",     true);
-    addBool(param_ids::vintagePedalVco,        "Vintage Pedal VCO Stretch", true);
+    addBool(param_ids::vintagePedalVco,        "Vintage Pedal Divider",     true);
     addBool(param_ids::tibiaBusLoadComp,       "Tibia Bus Loading",        true);
     addBool(param_ids::enableSubOctBleed,      "Pedal Sub-Octave Bleed",   true);
     addBool(param_ids::expressionLoudnessComp, "Expression Loudness Comp", true);
@@ -265,6 +335,21 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{param_ids::rbOutputBus, 1}, "Rhythm Output Bus",
         makeRhythmOutputBusChoices(), 0));
+
+    // Electro Chord Bass II (11)
+    addBool(param_ids::ecbEnabled,     "ECB Enable",       false);
+    addBool(param_ids::ecbSingle,      "ECB Single Mode",  false); // UP/false = NORMAL, DOWN/true = SINGLE
+    addBool(param_ids::ecbPiano,       "ECB Piano",        true);
+    addBool(param_ids::ecbBanjo,       "ECB Banjo",        false);
+    addBool(param_ids::ecbBass15,      "ECB Bass 1-5",     false);
+    addBool(param_ids::ecbBassPattern, "ECB Bass Pattern", false);
+    addBool(param_ids::ecbMemory,      "ECB Single-Memo",  false);
+    addBool(param_ids::ecbConstant,    "ECB Constant",     false);
+    addFloat(param_ids::ecbVolume,     "Electro-Chord Volume", 0.0f, 1.0f, 0.85f); // Provisional linear taper
+    addBool(param_ids::ecb7thBar,      "ECB 7th Bar",      false);
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{param_ids::ecb7thCc, 1}, "ECB 7th Bar MIDI CC / Pitch Bend",
+        makeEcb7thCcChoices(), 0)); // Default: Off (None)
 
     return {params.begin(), params.end()};
 }
@@ -351,6 +436,18 @@ struct CachedParameterPointers
     std::atomic<float>* rbBreak = nullptr;
     std::atomic<float>* rbOutputBus = nullptr;
 
+    std::atomic<float>* ecbEnabled = nullptr;
+    std::atomic<float>* ecbSingle = nullptr;
+    std::atomic<float>* ecbPiano = nullptr;
+    std::atomic<float>* ecbBanjo = nullptr;
+    std::atomic<float>* ecbBass15 = nullptr;
+    std::atomic<float>* ecbBassPattern = nullptr;
+    std::atomic<float>* ecbMemory = nullptr;
+    std::atomic<float>* ecbConstant = nullptr;
+    std::atomic<float>* ecbVolume = nullptr;
+    std::atomic<float>* ecb7thBar = nullptr;
+    std::atomic<float>* ecb7thCc = nullptr;
+
     void bind(const juce::AudioProcessorValueTreeState& apvts) noexcept
     {
         auto g = [&](const char* id) { return apvts.getRawParameterValue(id); };
@@ -433,6 +530,18 @@ struct CachedParameterPointers
         rhythmbox.bind(apvts);
         rbBreak                = g(param_ids::rbBreak);
         rbOutputBus            = g(param_ids::rbOutputBus);
+
+        ecbEnabled     = g(param_ids::ecbEnabled);
+        ecbSingle      = g(param_ids::ecbSingle);
+        ecbPiano       = g(param_ids::ecbPiano);
+        ecbBanjo       = g(param_ids::ecbBanjo);
+        ecbBass15      = g(param_ids::ecbBass15);
+        ecbBassPattern = g(param_ids::ecbBassPattern);
+        ecbMemory      = g(param_ids::ecbMemory);
+        ecbConstant    = g(param_ids::ecbConstant);
+        ecbVolume      = g(param_ids::ecbVolume);
+        ecb7thBar      = g(param_ids::ecb7thBar);
+        ecb7thCc       = g(param_ids::ecb7thCc);
     }
 
     dsp::KE310State readEngineState() const noexcept
@@ -498,6 +607,21 @@ struct CachedParameterPointers
         st.expressionLoudnessComp = b(expressionLoudnessComp);
         st.a4Hz                   = d(a4Hz);
         st.analogNoiseLevel       = d(analogNoise);
+
+        st.ecb.enabled            = b(ecbEnabled);
+        st.ecb.keyingMode         = b(ecbSingle) ? dsp::EcbKeyingMode::SingleFinger : dsp::EcbKeyingMode::Normal;
+        st.ecb.chordMode          = b(ecbConstant) ? dsp::EcbChordMode::Constant : dsp::EcbChordMode::AutoRhythm;
+        st.ecb.chordPiano         = b(ecbPiano);
+        st.ecb.chordBanjo         = b(ecbBanjo);
+        st.ecb.bass15             = b(ecbBass15);
+        st.ecb.bassPattern        = b(ecbBassPattern);
+        st.ecb.memory             = b(ecbMemory);
+        st.ecb.breakActive        = readRhythmBreak();
+        st.ecb.seventhBarHeld     = b(ecb7thBar);
+        st.ecb.chordVolume        = d(ecbVolume);
+        st.ecb.vintageTos         = st.vintageTos;
+        st.ecb.vintageBassDivider = st.vintagePedalVco;
+        st.ecb.a4Hz               = st.a4Hz;
         return st;
     }
 
@@ -507,7 +631,10 @@ struct CachedParameterPointers
         auto i = [](const std::atomic<float>* p) noexcept { return static_cast<int>(std::lround(p->load(std::memory_order_relaxed))); };
 
         dsp::MidiRouterConfig cfg;
-        cfg.mode = (i(midiMode) == 1) ? dsp::MidiMode::SingleKeyboardSplit : dsp::MidiMode::MultiChannel;
+        const int mm = i(midiMode);
+        cfg.mode = (mm == 2) ? dsp::MidiMode::SingleKeyboardSplit2Zone
+                 : (mm == 1) ? dsp::MidiMode::SingleKeyboardSplit
+                             : dsp::MidiMode::MultiChannel;
         cfg.upperChannel = choiceIndexToMidiChannel(i(upperMidiCh));
         cfg.lowerChannel = choiceIndexToMidiChannel(i(lowerMidiCh));
         cfg.pedalChannel = choiceIndexToMidiChannel(i(pedalMidiCh));
@@ -516,10 +643,21 @@ struct CachedParameterPointers
         cfg.lowerOctaveShift = i(lowerOctave);
         cfg.pedalOctaveShift = i(pedalOctave);
         cfg.pedalSplitMaxNote = i(pedalSplitMax);
-        cfg.lowerSplitMaxNote = std::max(cfg.pedalSplitMaxNote + 1, i(lowerSplitMax));
+        cfg.lowerSplitMaxNote = (cfg.mode == dsp::MidiMode::SingleKeyboardSplit2Zone)
+            ? i(lowerSplitMax)
+            : std::max(cfg.pedalSplitMaxNote + 1, i(lowerSplitMax));
         cfg.foldPedalOctave = b(foldPedalOctave);
         cfg.clampToPhysicalKeyRange = b(clampKeyRange);
         return cfg;
+    }
+
+    Ecb7thMidiAssign readEcb7thAssign() const noexcept
+    {
+        if (ecb7thCc == nullptr)
+        {
+            return {};
+        }
+        return choiceIndexToEcb7thAssign(static_cast<int>(std::lround(ecb7thCc->load(std::memory_order_relaxed))));
     }
 
     dsp::RotaryDrumConfig readRotaryConfig() const noexcept

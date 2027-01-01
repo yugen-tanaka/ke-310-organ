@@ -174,7 +174,7 @@ TEST_CASE("1. Multirate filter stability (44.1 / 48 / 88.2 / 96 kHz)", "[dsp][st
     }
 }
 
-TEST_CASE("2. TOS integer dividers and Pedal VCO octave stretch", "[dsp][tuning]")
+TEST_CASE("2. TOS integer dividers and Pedal integer divider (exp70/exp75/exp80)", "[dsp][tuning]")
 {
     KE310Engine eng;
     eng.prepare(48000.0);
@@ -184,13 +184,25 @@ TEST_CASE("2. TOS integer dividers and Pedal VCO octave stretch", "[dsp][tuning]
     REQUIRE(eng.tos().noteFreq(69) == Catch::Approx(a4Def).epsilon(1e-6));
     REQUIRE(eng.tos().noteFreq(60) == Catch::Approx(a4Def * (301.0 / 506.0)).epsilon(1e-6));
 
-    // Pedal C2 (-9.615c) -> C3 (-1.078c) shows +8.537c octave stretch (exp02)
+    // Pedal integer divider (exp70 / exp75 / exp80): M=[1017..506], f_p = pedalDividerClockFpHz
+    const double fp = kTuningParams.pedalDividerClockFpHz;
     const double fC2 = eng.pedalVco().noteFreq(36);
     const double fC3 = eng.pedalVco().noteFreq(48);
+    REQUIRE(fC2 == Catch::Approx(fp / static_cast<double>(kTuningParams.pedalDividersC2ToC3[0])).epsilon(1e-9));
+    REQUIRE(fC3 == Catch::Approx(fp / static_cast<double>(kTuningParams.pedalDividersC2ToC3[12])).epsilon(1e-9));
     const double stretchCents = 1200.0 * std::log2(fC3 / (2.0 * fC2));
-    REQUIRE(stretchCents == Catch::Approx(kTuningParams.pedalOctaveStretchCents).margin(0.02));
-    REQUIRE(1200.0 * std::log2(fC2 / (440.0 * std::pow(2.0, -33.0 / 12.0))) == Catch::Approx(kTuningParams.pedalKeyCentsA440[0]).margin(0.01));
-    REQUIRE(1200.0 * std::log2(fC3 / (440.0 * std::pow(2.0, -21.0 / 12.0))) == Catch::Approx(kTuningParams.pedalKeyCentsA440[12]).margin(0.01));
+    const double expectedStretch = 1200.0 * std::log2(
+        static_cast<double>(kTuningParams.pedalDividersC2ToC3[0]) /
+        (2.0 * static_cast<double>(kTuningParams.pedalDividersC2ToC3[12])));
+    REQUIRE(stretchCents == Catch::Approx(expectedStretch).margin(1e-6));
+    REQUIRE(stretchCents == Catch::Approx(kTuningParams.pedalOctaveStretchCents).margin(1e-4));
+
+    // Extended upper octave (exp75 Part D): C#3..B3 -> 2 * f_p / M[midi - 48]
+    for (int m = 49; m <= 59; ++m)
+    {
+        const double fExp = (2.0 * fp) / static_cast<double>(kTuningParams.pedalDividersC2ToC3[static_cast<std::size_t>(m - 48)]);
+        REQUIRE(eng.pedalVco().noteFreq(m) == Catch::Approx(fExp).epsilon(1e-9));
+    }
 
     // Disabling vintage modes falls back cleanly to exact 12-TET
     KE310State st;
@@ -200,6 +212,7 @@ TEST_CASE("2. TOS integer dividers and Pedal VCO octave stretch", "[dsp][tuning]
     eng.applyState(st);
     REQUIRE(eng.tos().noteFreq(69) == Catch::Approx(440.0).epsilon(1e-9));
     REQUIRE(eng.tos().noteFreq(60) == Catch::Approx(261.625565).epsilon(1e-5));
+    REQUIRE(eng.pedalVco().noteFreq(36) == Catch::Approx(65.406391).epsilon(1e-5));
     const double stretch12Tet = 1200.0 * std::log2(eng.pedalVco().noteFreq(48) / (2.0 * eng.pedalVco().noteFreq(36)));
     REQUIRE(stretch12Tet == Catch::Approx(0.0).margin(1e-6));
 }
@@ -1969,7 +1982,7 @@ TEST_CASE("17. V2 Pedal Sustain RC+v_th concave decay, String Bass ODE darkening
 
     const auto sbWithBleed = renderSb(true);
     const auto sbNoBleed = renderSb(false);
-    const double f0 = 440.0 * std::pow(2.0, -33.0 / 12.0) * std::pow(2.0, kTuningParams.pedalKeyCentsA440[0] / 1200.0);
+    const double f0 = kTuningParams.pedalDividerClockFpHz / static_cast<double>(kTuningParams.pedalDividersC2ToC3[0]);
     const double h1Early = goertzelDb(sbWithBleed.mix.data() + static_cast<int>(0.05 * fs), static_cast<int>(0.12 * fs), fs, f0);
     const double h3Early = goertzelDb(sbWithBleed.mix.data() + static_cast<int>(0.05 * fs), static_cast<int>(0.12 * fs), fs, 3.0 * f0);
     const double h1Late = goertzelDb(sbWithBleed.mix.data() + static_cast<int>(0.50 * fs), static_cast<int>(0.12 * fs), fs, f0);
@@ -2359,5 +2372,244 @@ TEST_CASE("22. Bandlimited wavetable accuracy & dense glissando realtime budget 
         REQUIRE(rtf < 0.35);
         REQUIRE(p99BlkMs < budgetMs);
     }
+}
+
+TEST_CASE("20. Pedal vibrato independence and MF8+SB shared divider phase lock (exp71/exp75/exp80)", "[dsp][pedal][phase]")
+{
+    constexpr double fs = 48000.0;
+
+    // 1) Independent ~66.15 kHz Pedal clock is unaffected by main-TOS (OSC-07) VIBRATO ON / FAST
+    {
+        auto renderPedal = [&](bool vibOn, bool vibFast)
+        {
+            KE310Engine eng;
+            eng.prepare(fs);
+            KE310State st;
+            st.upperTibia8 = false;
+            st.pedalBourdon16 = true;
+            st.pedalMajorFlute8 = true;
+            st.pedalStringBass = true;
+            st.pedalVolume = 1.0;
+            st.totalVolume = 1.0;
+            st.rawCalibrationGain = true;
+            st.vibrato = vibOn;
+            st.vibratoFast = vibFast;
+            eng.applyState(st);
+            return renderEvents(eng, {{0.02, true, Manual::Pedal, 36}, {0.80, false, Manual::Pedal, 36}}, 1.0, fs, 128);
+        };
+        const auto pOff = renderPedal(false, false);
+        const auto pOn = renderPedal(true, false);
+        const auto pFast = renderPedal(true, true);
+
+        // Step standalone VibratoLFO to confirm the ONLY difference on Pedal is the
+        // pre-existing global statSub_ OSC-07 AM ripple (vibAm_), with ZERO pitch/phase modulation.
+        const std::size_t nTot = pOff.mix.size();
+        std::vector<double> pitchDummy(nTot), amOn(nTot), amFast(nTot);
+        VibratoLFO lfoOn, lfoFast;
+        lfoOn.prepare(fs);
+        lfoFast.prepare(fs);
+        for (std::size_t pos = 0; pos < nTot; pos += 128)
+        {
+            const int blk = static_cast<int>(std::min<std::size_t>(128, nTot - pos));
+            lfoOn.processBlock(blk, true, false, false, true, pitchDummy.data() + pos, amOn.data() + pos);
+            lfoFast.processBlock(blk, true, true, false, true, pitchDummy.data() + pos, amFast.data() + pos);
+        }
+
+        double maxResidualOn = 0.0;
+        double maxResidualFast = 0.0;
+        double maxAmDiffOn = 0.0;
+        for (std::size_t i = 0; i < nTot; ++i)
+        {
+            maxAmDiffOn = std::max(maxAmDiffOn, std::abs(pOn.mix[i] - pOff.mix[i]));
+            maxResidualOn = std::max(maxResidualOn, std::abs(pOn.mix[i] - pOff.mix[i] * amOn[i]));
+            maxResidualFast = std::max(maxResidualFast, std::abs(pFast.mix[i] - pOff.mix[i] * amFast[i]));
+        }
+        INFO("maxAmDiffOn=" << maxAmDiffOn << " maxResidualOn=" << maxResidualOn << " maxResidualFast=" << maxResidualFast);
+        REQUIRE(maxResidualOn < 1e-12);
+        REQUIRE(maxResidualFast < 1e-12);
+    }
+
+    // 2) 20 repeated C3 and C2 hits with MAJOR FLUTE 8' + STRING BASS stay strictly phase-locked (zero slip)
+    for (int midi : {36, 48})
+    {
+        std::vector<TimedEvent> evs;
+        for (int i = 0; i < 20; ++i)
+        {
+            const double tOn = 0.05 + static_cast<double>(i) * 0.50;
+            evs.push_back({tOn, true, Manual::Pedal, midi});
+            evs.push_back({tOn + 0.35, false, Manual::Pedal, midi});
+        }
+
+        KE310Engine eMf, eBoth;
+        eMf.prepare(fs);
+        eBoth.prepare(fs);
+        KE310State st;
+        st.upperTibia8 = false;
+        st.pedalMajorFlute8 = true;
+        st.pedalVolume = 1.0;
+        st.totalVolume = 1.0;
+        st.rawCalibrationGain = true;
+        st.freeRunPhase = false;
+        eMf.applyState(st);
+        st.pedalStringBass = true;
+        eBoth.applyState(st);
+
+        const auto mfOut = renderEvents(eMf, evs, 10.5, fs, 128);
+        const auto boOut = renderEvents(eBoth, evs, 10.5, fs, 128);
+
+        const double f0 = eMf.pedalVco().noteFreq(midi, 0);
+        const int nCyc = (midi == 48) ? 20 : 10;
+        const int len = static_cast<int>(std::llround(static_cast<double>(nCyc) * fs / f0));
+        double minDsum = 1e9;
+        double maxDsum = -1e9;
+        for (int i = 0; i < 20; ++i)
+        {
+            const int a = static_cast<int>(std::llround((0.05 + static_cast<double>(i) * 0.50 + 0.05) * fs));
+            const double rMf = std::max(computeRms(mfOut.mix.data() + a, len), 1e-12);
+            const double rBo = std::max(computeRms(boOut.mix.data() + a, len), 1e-12);
+            const double dSumDb = 20.0 * std::log10(rBo / rMf);
+            minDsum = std::min(minDsum, dSumDb);
+            maxDsum = std::max(maxDsum, dSumDb);
+        }
+        const double ppDb = maxDsum - minDsum;
+        INFO("midi=" << midi << " dSum=[" << minDsum << ", " << maxDsum << "] pp=" << ppDb << " dB");
+        REQUIRE(minDsum > 0.0);
+        REQUIRE(ppDb < 0.30);
+    }
+}
+
+TEST_CASE("21. Pedal shared deterministic RC bus switch step (exp81/exp82)", "[dsp][pedal][onset]")
+{
+    constexpr double fs = 48000.0;
+
+    // 1) Standalone determinism, ON-only response, multirate stability, and natural HF rolloff
+    for (double sr : {44100.0, 48000.0, 88200.0, 96000.0})
+    {
+        PedalBusSwitchStepV2 stepA, stepB;
+        stepA.prepare(kPedalBusSwitchStepV2, sr);
+        stepB.prepare(kPedalBusSwitchStepV2, sr);
+        const int nSamp = static_cast<int>(std::llround(0.10 * sr));
+        const int iOn = static_cast<int>(std::llround(0.01 * sr));
+        double maxDiff = 0.0;
+        double peak = 0.0;
+        double tailAbs = 0.0;
+        double endDc = 0.0;
+        for (int i = 0; i < nSamp; ++i)
+        {
+            if (i == iOn)
+            {
+                stepA.triggerOn();
+                stepB.triggerOn();
+            }
+            const double ya = stepA.processSample();
+            const double yb = stepB.processSample();
+            REQUIRE(std::isfinite(ya));
+            maxDiff = std::max(maxDiff, std::abs(ya - yb));
+            peak = std::max(peak, std::abs(ya));
+            if (i == nSamp - 1)
+            {
+                endDc = std::abs(ya);
+            }
+            if (i >= nSamp - 64)
+            {
+                tailAbs = std::max(tailAbs, std::abs(ya));
+            }
+        }
+        REQUIRE(maxDiff == 0.0);
+        REQUIRE(peak > 0.004);
+        REQUIRE(peak < 0.008);
+        REQUIRE(endDc < 0.0005);
+        REQUIRE(tailAbs < 0.0006);
+    }
+
+    // Check HF rolloff: 6-14 kHz energy of the step edge is strictly below 1.5-4 kHz by > 6 dB
+    {
+        PedalBusSwitchStepV2 step;
+        step.prepare(kPedalBusSwitchStepV2, fs);
+        constexpr int nF = 2048;
+        std::vector<double> sig(nF, 0.0);
+        step.triggerOn();
+        for (int i = 0; i < nF; ++i)
+        {
+            sig[static_cast<std::size_t>(i)] = step.processSample();
+        }
+        auto dftBandPow = [&](double fLo, double fHi) -> double
+        {
+            double p = 0.0;
+            int cnt = 0;
+            const int k0 = static_cast<int>(std::ceil(fLo * nF / fs));
+            const int k1 = static_cast<int>(std::floor(fHi * nF / fs));
+            for (int k = k0; k <= k1; ++k)
+            {
+                double re = 0.0;
+                double im = 0.0;
+                const double w = 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(nF);
+                for (int n = 0; n < nF; ++n)
+                {
+                    const double x = sig[static_cast<std::size_t>(n)];
+                    re += x * std::cos(w * n);
+                    im -= x * std::sin(w * n);
+                }
+                p += re * re + im * im;
+                ++cnt;
+            }
+            return p / static_cast<double>(std::max(1, cnt));
+        };
+        const double pMid = dftBandPow(1500.0, 4000.0);
+        const double pHi = dftBandPow(6000.0, 14000.0);
+        const double dropDb = 10.0 * std::log10(pMid / std::max(pHi, 1e-24));
+        INFO("PedalBusSwitchStepV2 1.5-4k vs 6-14k drop = " << dropDb << " dB");
+        REQUIRE(dropDb > 6.0);
+    }
+
+    // 2) Shared-bus 1x invariance: (B16 + MF8) == B16_solo + MF8_solo - 1x standalone bus step
+    auto renderPedalCfg = [&](bool b16, bool mf8, bool sb, bool keying)
+    {
+        KE310Engine eng;
+        eng.prepare(fs);
+        KE310State st;
+        st.upperTibia8 = false;
+        st.pedalBourdon16 = b16;
+        st.pedalMajorFlute8 = mf8;
+        st.pedalStringBass = sb;
+        st.pedalVolume = 1.0;
+        st.totalVolume = 1.0;
+        st.rawCalibrationGain = true;
+        st.enableKeyingTransients = keying;
+        st.freeRunPhase = false;
+        eng.applyState(st);
+        return renderEvents(eng, {{0.02, true, Manual::Pedal, 36}, {0.40, false, Manual::Pedal, 36}}, 0.55, fs, 128);
+    };
+
+    const auto outNone = renderPedalCfg(false, false, false, true);
+    double maxNone = 0.0;
+    for (double s : outNone.mix)
+    {
+        maxNone = std::max(maxNone, std::abs(s));
+    }
+    REQUIRE(maxNone == 0.0);
+
+    const auto outB = renderPedalCfg(true, false, false, true);
+    const auto outF = renderPedalCfg(false, true, false, true);
+    const auto outBF = renderPedalCfg(true, true, false, true);
+
+    PedalBusSwitchStepV2 refStep;
+    refStep.prepare(kPedalBusSwitchStepV2, fs);
+    const int sOn = static_cast<int>(std::llround(0.02 * fs));
+    double maxInvErr = 0.0;
+    for (int i = 0; i < static_cast<int>(outB.mix.size()); ++i)
+    {
+        if (i == sOn)
+        {
+            refStep.triggerOn();
+        }
+        const double expectedStep = refStep.processSample();
+        const double diff = (outB.mix[static_cast<std::size_t>(i)] + outF.mix[static_cast<std::size_t>(i)]
+                             - outBF.mix[static_cast<std::size_t>(i)])
+                            - expectedStep;
+        maxInvErr = std::max(maxInvErr, std::abs(diff));
+    }
+    INFO("Shared-bus 1x invariance max|err| = " << maxInvErr);
+    REQUIRE(maxInvErr < 1e-12);
 }
 

@@ -61,12 +61,19 @@ public:
     // Lock-free UI bridges & Standalone mode helpers for embedded Rhythmbox START/STOP buttons
     void setRhythmStartHeldFromUi(bool held) noexcept;
     void setRhythmStopHeldFromUi(bool held) noexcept;
+    void setEcb7thBarHeldFromUi(bool held) noexcept;
+    bool isEcb7thBarActive() const noexcept { return ecb7thActive_.load(std::memory_order_relaxed); }
+    dsp::EcbChord currentEcbChordForTest() const noexcept { return engine_.electroChordEngine().currentChord(); }
     bool isStandaloneMode() const noexcept;
     void setForceStandaloneForTest(bool force) noexcept { forceStandaloneForTest_ = force; }
+    double rhythmBeatPositionForTest() const noexcept { return rhythmbox_.currentBeatPosition(); }
+    double ecbBeatPositionForTest() const noexcept { return engine_.electroChordEngine().currentBeatPosition(); }
+    bool isEcbSequencerRunningForTest() const noexcept { return engine_.electroChordEngine().isSequencerRunning(); }
 
 private:
     void syncEngineAndMidiState(const dsp::KE310State& baseState, const dsp::MidiRouterConfig& midiCfg) noexcept;
     void handleMidiController(int channel, int ccNumber, int value, const dsp::MidiRouterConfig& midiCfg) noexcept;
+    void handleMidiPitchWheel(int pitchWheelValue) noexcept;
     bool updateRhythmGateState(bool rhythmArmed,
                                bool hasPattern,
                                bool breakOn,
@@ -91,9 +98,13 @@ private:
     bool prevRhythmTriggerHeld_ = false;
     std::atomic<bool> uiRhythmStartHeld_{false};
     std::atomic<bool> uiRhythmStopHeld_{false};
+    std::atomic<bool> uiEcb7thHeld_{false};
+    std::atomic<bool> ecb7thActive_{false};
+    bool midiCcEcb7thHeld_ = false;
+    Ecb7thMidiAssign prevEcb7thAssign_{};
     bool prevUiRhythmStartHeld_ = false;
     bool prevUiRhythmStopHeld_ = false;
-    bool prevRhythmArmed_ = false;
+    bool prevClockArmed_ = false;
     bool prevRhythmBreak_ = false;
     bool prevHostPlaying_ = false;
     ke310::rhythmbox::ClockMode prevRhythmClockMode_ = ke310::rhythmbox::ClockMode::TempoSync;

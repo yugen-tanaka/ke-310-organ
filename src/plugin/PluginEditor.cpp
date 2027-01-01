@@ -737,7 +737,7 @@ void SettingsBayComponent::paint(juce::Graphics& g)
 
     drawCard(midiCardBounds_, "MIDI ROUTING & MANUAL ASSIGNMENT");
     drawCard(calCardBounds_, "TUNING, EXPRESSION & ROTARY");
-    drawCard(rhythmCardBounds_, "RHYTHMBOX SETTINGS");
+    drawCard(rhythmCardBounds_, "RHYTHMBOX & ECB2 SETTINGS");
 
     if (!rotarySectionBounds_.isEmpty())
     {
@@ -760,7 +760,11 @@ KE310AudioProcessorEditor::KE310AudioProcessorEditor(KE310AudioProcessor& owner)
           [this]() { return processor_.readRhythmTelemetry(); },
           ke310::ui::RhythmboxPanelMode::OrganEmbedded,
           [this](bool held) { processor_.setRhythmStartHeldFromUi(held); },
-          [this](bool held) { processor_.setRhythmStopHeldFromUi(held); })
+          [this](bool held) { processor_.setRhythmStopHeldFromUi(held); },
+          {},
+          false,
+          [this](bool held) { processor_.setEcb7thBarHeldFromUi(held); },
+          [this]() { return processor_.isEcb7thBarActive(); })
 {
     setLookAndFeel(&lookAndFeel_);
 
@@ -1045,11 +1049,12 @@ void KE310AudioProcessorEditor::initMidiAndCalibrationBay()
     initHSlider(rotarySlowLbl_, rotarySlowSlider_, param_ids::rotarySlowHz, 2, 46);
     initHSlider(rotaryFastLbl_, rotaryFastSlider_, param_ids::rotaryFastHz, 2, 46);
 
-    // Card 3: Rhythmbox Settings
+    // Card 3: Rhythmbox & ECB2 Settings
     initCombo(rbSyncModeLbl_, rbSyncModeBox_, ke310::rhythmbox_plugin::param_ids::rbSyncMode);
     initCombo(rbMidiChLbl_, rbMidiChBox_, ke310::rhythmbox_plugin::param_ids::rbMidiCh);
     initCombo(rbOutputBusLbl_, rbOutputBusBox_, param_ids::rbOutputBus);
     initHSlider(rbDriftLbl_, rbDriftSlider_, ke310::rhythmbox_plugin::param_ids::rbAnalogDrift, 2, 44);
+    initCombo(ecb7thCcLbl_, ecb7thCcBox_, param_ids::ecb7thCc);
 }
 
 void KE310AudioProcessorEditor::clearAllTabs()
@@ -1412,12 +1417,12 @@ void KE310AudioProcessorEditor::resized()
             rotaryFastSlider_.setBounds(fastRow);
         }
 
-        // Card 3: Rhythmbox Settings internals
+        // Card 3: Rhythmbox & ECB2 Settings internals
         {
             auto r = rhythmSettingsCardBounds_.reduced(8, 5);
             r.removeFromTop(25); // title header
-            const int rowH = 26;
-            const int gapY = 6;
+            const int rowH = 24;
+            const int gapY = 4;
             const int lblW = 90;
 
             auto row1 = r.removeFromTop(rowH).reduced(0, 1);
@@ -1438,6 +1443,11 @@ void KE310AudioProcessorEditor::resized()
             auto row4 = r.removeFromTop(rowH).reduced(0, 1);
             rbDriftLbl_.setBounds(row4.removeFromLeft(lblW));
             rbDriftSlider_.setBounds(row4);
+            r.removeFromTop(gapY);
+
+            auto row5 = r.removeFromTop(rowH).reduced(0, 1);
+            ecb7thCcLbl_.setBounds(row5.removeFromLeft(lblW));
+            ecb7thCcBox_.setBounds(row5);
         }
 
         settingsBay_.setCardBounds(midiCardBounds_, calCardBounds_, rotarySectionBounds_, rhythmSettingsCardBounds_);
@@ -1490,6 +1500,11 @@ void KE310AudioProcessorEditor::timerCallback()
         rotaryStatusLbl_.setText(rotaryText, juce::dontSendNotification);
         rotaryStatusLbl_.setColour(juce::Label::textColourId, rotaryColour);
     }
+
+    const auto* mmParam = processor_.apvts().getRawParameterValue(param_ids::midiMode);
+    const bool is2ZoneSplit = (mmParam != nullptr) && (static_cast<int>(std::lround(mmParam->load(std::memory_order_relaxed))) == 2);
+    pedalSplitMaxLbl_.setAlpha(is2ZoneSplit ? 0.42f : 1.0f);
+    pedalSplitMaxSlider_.setAlpha(is2ZoneSplit ? 0.42f : 1.0f);
 
     telemetry_.updateTelemetry(ensOn,
                                processor_.activeUpperNotes(),

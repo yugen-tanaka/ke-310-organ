@@ -4,6 +4,76 @@ All notable changes to **KE-310 Organ** and **KE Rhythmbox** are documented in t
 
 ---
 
+## [v0.2.1-alpha] — Electro Chord Bass II, 2-Zone Split & Pedal Engine Upgrade / 自動伴奏 Electro Chord Bass II・2ゾーンスプリット・ペダル音源改良
+
+### English
+
+#### Overview
+This release adds the built-in **Electro Chord Bass II** automatic accompaniment system, a new **2-Zone Split (`Lo/Up`)** MIDI mode for single-keyboard play (addressing #10), and a refined **Pedalboard** sound engine using an independent integer divider and measured RC bus switch transient.
+
+#### 1. Electro Chord Bass II Automatic Accompaniment (`#10`)
+- **`SINGLE` & `NORMAL` Keying Modes**:
+  - **`SINGLE`** (one-finger chords on Lower manual: `C2–B2` Major / `C3–B3` Minor with leftmost-key priority, muting the Lower organ) with **`SINGLE-MEMO`** latch to keep the chord and auto-bass pattern playing until the next key/chord is pressed (disabled when `BREAK` is ON), plus the **`7th` Bar** upgrading Major → Dominant 7th and Minor → Minor 7th.
+  - **`NORMAL`** (fingered chords across Lower `C2–C5`, layered with the Lower organ; memory disabled).
+- **Chord Voices & Auto-Bass**:
+  - Independent, layerable **`PIANO`** and **`BANJO`** chord voices with a dedicated **`ELECTRO-CHORD VOLUME`** knob (scales chord bus only).
+  - **`1-5`** (alternating root/fifth) and **`PATTERN`** (style-matched bass patterns, prioritized over `1-5`) auto-bass driven through enabled Pedal tone levers (`BOURDON 16'`, `MAJOR FLUTE 8'`, `STRING BASS`), with smooth manual Pedal override.
+- **Sustain & Rhythm Synchronization**:
+  - **`ECB CONSTANT`** continuous ungated chord/bass hold mode.
+  - Sample-locked phase synchronization with all 16 **KE Rhythmbox** patterns across `RHYTHM`, `BREAK`, `START/STOP`, `Host Tempo`, and `Host Sync`.
+  - Routes through `Stationary Out` (and into `Rotor Out` when `ENSEMBLE` is ON).
+- **Redesigned 3-Card Lower Console UI**:
+  - Adds the dedicated **Electro Chord Bass II** panel with recessed button banks, `ELECTRO-CHORD VOLUME` knob, front-panel `7th` bar, and vintage curved logo.
+
+#### 2. Single-Keyboard Workflow: 2-Zone Split & Assignable 7th Bar (`#10`)
+- Added **`Split (2-Zone: Lo/Up)`** MIDI mode alongside `Multi-Channel` and `Split (3-Zone: Ped/Lo/Up)` so players with a single keyboard and no pedalboard can drive Lower / automatic accompaniment + bass with the left hand and Upper melody with the right hand.
+- Added **`7th Bar` MIDI assignment** in **Settings (`RHYTHMBOX & ECB2 SETTINGS`)** supporting `Off`, `Pitch Bend` (`Any` / `Up` / `Down`), and `CC 1–119`.
+
+#### 3. Pedalboard Engine Refinement
+- Replaced the analog VCO approximation with the measured **independent integer divider** architecture, phase-locked across both manual foot pedal and ECB2 auto-bass.
+- Replaced synthetic 6 kHz pedal onset click noise with the measured deterministic **RC bus switch step** transient for cleaner, more authentic low-end attacks.
+
+#### 4. Verification & Notes
+- Verified Release build with zero compiler warnings on project sources, **62/62 Catch2 tests passing**, and verified **Windows 11 Pro (MSVC / Developer Shell for VS)** build & Standalone app startup.
+- Some unmeasured rhythm accompaniment patterns and the `ELECTRO-CHORD VOLUME` linear taper are currently provisional and will be refined as further measurements become available.
+- The built-in rotary drum speaker remains an estimated model.
+
+---
+
+### 日本語
+
+#### 概要
+内蔵の自動伴奏システム **Electro Chord Bass II** を新たに実装し、単一鍵盤（ペダル鍵盤なし）で演奏しやすい **2ゾーンスプリット（`Lo/Up`）** モード（Issue #10 対応）および、実測に基づく **独立整数分周器＋決定論的 RC バススイッチ過渡応答** を採用したペダル音源エンジンへの改良を行いました。
+
+#### 1. 自動伴奏システム Electro Chord Bass II（`#10`）
+- **`SINGLE` / `NORMAL` の2つの演奏モード**:
+  - **`SINGLE`**（下鍵盤の指1本演奏：`C2–B2` でメジャー、`C3–B3` でマイナー、左端キー優先、下鍵盤オルガン音はミュート）。**`SINGLE-MEMO`** を ON にすると、次のキー／コードを押すまでコード＆ベース伴奏パターンが維持されます（`BREAK` が ON のときは無効）。**`7th` バー** でメジャー→7th、マイナー→m7 へ切り替えられます。
+  - **`NORMAL`**（下鍵盤 `C2–C5` で和音を押さえる演奏モード。下鍵盤オルガン音とレイヤー可能、メモリー無効）。
+- **コード音色と自動ベース**:
+  - レイヤー可能な **`PIANO`** / **`BANJO`** コード音色と、コードバス専用の **`ELECTRO-CHORD VOLUME`** ツマミを追加しました。
+  - **`1-5`**（ルート／5度交互）および **`PATTERN`**（リズムに合わせたベースパターン、`1-5` より優先）の自動ベースは、有効なペダルトーンレバー（`BOURDON 16'` / `MAJOR FLUTE 8'` / `STRING BASS`）を通って発音し、ペダル手動演奏時には滑らかに手動側が優先されます。
+- **持続モードとリズム完全同期**:
+  - リズムの刻みに関わらずコード・ベースを連続持続させる **`ECB CONSTANT`** モードを搭載しました。
+  - **KE Rhythmbox** 全16パターンとサンプル単位で位相同期し、`RHYTHM` / `BREAK` / `START/STOP` / `Host Tempo` / `Host Sync` のすべてで連動します。
+  - 出力は `Stationary Out` 系統（`ENSEMBLE` ON 時は `Rotor Out` へ送出）に統合されています。
+- **下部3カードUIへの刷新**:
+  - 凹みベゼル付きボタンバンク、`ELECTRO-CHORD VOLUME` ツマミ、前面 `7th` バー、ヴィンテージ調カーブロゴを備えた **Electro Chord Bass II** パネルを追加しました。
+
+#### 2. 単一鍵盤向けワークフロー：2ゾーンスプリットと 7th バー割り当て（`#10`）
+- 従来の `Multi-Channel` / `Split (3-Zone: Ped/Lo/Up)` に加え、**`Split (2-Zone: Lo/Up)`** を追加しました。単一キーボード・ペダル鍵盤なしの環境でも、左手で自動伴奏＋ベース、右手で上鍵盤メロディを演奏できます。
+- **設定画面（`RHYTHMBOX & ECB2 SETTINGS`）** に **`7th Bar` の MIDI 割り当て**（`Off` / `Pitch Bend` (`Any` / `Up` / `Down`) / `CC 1–119`）を追加しました。
+
+#### 3. ペダル音源エンジンの改良
+- 従来のアナログ VCO 近似を廃止し、実測で同定した **独立整数分周器** アーキテクチャへ移行しました（足鍵盤の手動演奏と ECB2 自動ベースで共通位相ロック）。
+- ペダル発音時の合成 6 kHz クリックノイズを、実測された決定論的 **RC バススイッチステップ** 過渡応答に置き換え、より自然でクリーンなアタックへ改善しました。
+
+#### 4. 検証状況・注意事項
+- Release ビルドで自前ソースのコンパイル警告ゼロ、Catch2 テスト **62/62 PASS** を確認済みです。あわせて **Windows 11 Pro（Developer Shell for VS / MSVC）** でのビルド成功およびスタンドアロンアプリの起動も確認しました。
+- 一部の未計測リズムの伴奏パターンおよび `ELECTRO-CHORD VOLUME` のリニアテーパーは暫定値であり、今後の計測・聴感確認に応じて更新予定です。
+- 内蔵ロータリードラムスピーカーは引き続き推定モデルです。
+
+---
+
 ## [v0.2.0-alpha] — v2 Organ Sound Engine Major Update / v2 オルガン音源・大規模アップデート
 
 ### English

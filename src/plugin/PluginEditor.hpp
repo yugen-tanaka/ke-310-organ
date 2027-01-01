@@ -182,6 +182,7 @@ public:
     bool isSettingsVisible() const noexcept { return settingsOpen_; }
     SettingsGearButton& settingsButton() noexcept { return settingsBtn_; }
     ke310::ui::RhythmboxPanel& rhythmPanel() noexcept { return rhythmPanel_; }
+    juce::ComboBox& ecb7thCcBoxForTest() noexcept { return ecb7thCcBox_; }
 
 private:
     struct KnobSlot
@@ -281,7 +282,7 @@ private:
     juce::String lastRotaryStatusText_;
     juce::Colour lastRotaryStatusColour_{0xffb0a798};
 
-    // Card 3: Rhythmbox Settings (Sync Mode, GM MIDI Channel, Output Bus, Analog Drift)
+    // Card 3: Rhythmbox & ECB2 Settings (Sync Mode, GM MIDI Channel, Output Bus, Analog Drift, 7th Bar CC)
     juce::Label rbSyncModeLbl_{{}, "Tempo Sync"};
     juce::ComboBox rbSyncModeBox_;
     juce::Label rbMidiChLbl_{{}, "Rhythm MIDI Ch"};
@@ -290,6 +291,8 @@ private:
     juce::ComboBox rbOutputBusBox_;
     juce::Label rbDriftLbl_{{}, "Analog Drift"};
     juce::Slider rbDriftSlider_{juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight};
+    juce::Label ecb7thCcLbl_{{}, "7th CC / PB"};
+    juce::ComboBox ecb7thCcBox_;
 
     // Cached layout frames for clean paint() pass
     juce::Rectangle<int> headerBounds_;

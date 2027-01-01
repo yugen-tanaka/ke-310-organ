@@ -116,6 +116,29 @@ public:
         lastStepIndices_.fill(-1);
     }
 
+    double currentBeatPosition() const noexcept { return beatPos_; }
+    bool isSequencerRunning() const noexcept { return wasRunning_; }
+
+    void syncClockToBeatPosition(double beatPos) noexcept
+    {
+        beatPos_ = beatPos;
+        wasRunning_ = true;
+        hasExpectedPpq_ = false;
+        const std::uint16_t activeMask = resolveActiveMask();
+        prevActiveMask_ = activeMask;
+        for (std::size_t p = 0; p < kNumPatterns; ++p)
+        {
+            if ((activeMask & (1u << p)) != 0u)
+            {
+                lastStepIndices_[p] = computeInitialLastStepForPpq(beatPos_, kPatterns[p]);
+            }
+            else
+            {
+                lastStepIndices_[p] = -1;
+            }
+        }
+    }
+
     void applyState(const RhythmboxState& newState) noexcept
     {
         state_ = newState;

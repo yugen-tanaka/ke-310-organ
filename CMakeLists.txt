@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(ke-310-organ VERSION 0.2.0 LANGUAGES C CXX)
+project(ke-310-organ VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -200,6 +200,15 @@ if(KE310_BUILD_TESTS)
     add_executable(ke310_spring_reverb_parity_cli tests/ke310_spring_reverb_parity_cli.cpp)
     target_link_libraries(ke310_spring_reverb_parity_cli PRIVATE ke310_dsp)
     ke310_apply_warnings(ke310_spring_reverb_parity_cli)
+
+    add_executable(ke310_ecb2_dsp_tests tests/test_ke310_ecb2_dsp.cpp)
+    target_link_libraries(ke310_ecb2_dsp_tests PRIVATE ke310_dsp ke_rhythmbox_dsp Catch2::Catch2WithMain)
+    ke310_apply_warnings(ke310_ecb2_dsp_tests)
+    catch_discover_tests(ke310_ecb2_dsp_tests)
+
+    add_executable(ke310_ecb2_parity_cli tests/ke310_ecb2_parity_cli.cpp)
+    target_link_libraries(ke310_ecb2_parity_cli PRIVATE ke310_dsp ke_rhythmbox_dsp)
+    ke310_apply_warnings(ke310_ecb2_parity_cli)
 
     add_executable(ke_rhythmbox_dsp_tests tests/test_ke_rhythmbox_dsp.cpp)
     target_link_libraries(ke_rhythmbox_dsp_tests PRIVATE ke_rhythmbox_dsp Catch2::Catch2WithMain)

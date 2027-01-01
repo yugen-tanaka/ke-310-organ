@@ -34,6 +34,20 @@ inline constexpr std::array<const char*, ke310::rhythmbox::kNumPatterns> kHardwa
     "SWING I", "SWING II", "SWING III", "SAMBA", "MAMBO", "BEGUINE", "CHA-CHA", "RHUMBA"
 }};
 
+// Mirrors ke310::plugin::param_ids without introducing a target dependency on KE310Organ
+namespace ecb_param_ids
+{
+inline constexpr const char* enabled     = "ecb_enabled";
+inline constexpr const char* single      = "ecb_single";
+inline constexpr const char* piano       = "ecb_piano";
+inline constexpr const char* banjo       = "ecb_banjo";
+inline constexpr const char* bass15      = "ecb_bass_1_5";
+inline constexpr const char* bassPattern = "ecb_bass_pattern";
+inline constexpr const char* memory      = "ecb_memory";
+inline constexpr const char* constant    = "ecb_constant";
+inline constexpr const char* volume      = "ecb_volume";
+} // namespace ecb_param_ids
+
 juce::String formatIsoNoteName(int midiNote)
 {
     static constexpr std::array<const char*, 12> kNoteNames = {
@@ -126,6 +140,34 @@ CapPalette getCapPalette(PatternPushButton::CapColor color, bool latched, float 
                 juce::Colour(0xff680909),
                 juce::Colour(latched ? 0xffd63030 : 0xfff44e4e),
                 juce::Colour(0xffffbdbd).withAlpha(latched ? 0.38f : 0.62f),
+                true
+            };
+        case PatternPushButton::CapColor::Yellow: // Matches Upper Preset PIANO (0xffeeb209)
+            return {
+                latched ? juce::Colour(0xffb37d04) : juce::Colour(0xffc98f06),
+                latched ? juce::Colour(0xff6e4801) : juce::Colour(0xff875902),
+                juce::Colour(0xff5c3b01).withAlpha(0.75f),
+                juce::Colour(latched ? 0xffefd06a : 0xffffdf6e),
+                (latched ? juce::Colour(0xffd49d07) : juce::Colour(0xffeeb209)).brighter(hoverBoost),
+                latched ? juce::Colour(0xffb38205) : juce::Colour(0xffcc9506),
+                juce::Colour(latched ? 0xff9e7003 : 0xffffd85a),
+                juce::Colour(0xff9a6b02),
+                juce::Colour(latched ? 0xffe6b322 : 0xffffcf3a),
+                juce::Colour(0xfffff2be).withAlpha(latched ? 0.36f : 0.62f),
+                true
+            };
+        case PatternPushButton::CapColor::Green: // Matches Upper Preset BANJO (0xff009255)
+            return {
+                latched ? juce::Colour(0xff005c35) : juce::Colour(0xff007342),
+                latched ? juce::Colour(0xff00361e) : juce::Colour(0xff004728),
+                juce::Colour(0xff002b18).withAlpha(0.75f),
+                juce::Colour(latched ? 0xff49b885 : 0xff5fdca4),
+                (latched ? juce::Colour(0xff007d48) : juce::Colour(0xff009255)).brighter(hoverBoost),
+                latched ? juce::Colour(0xff005e36) : juce::Colour(0xff007040),
+                juce::Colour(latched ? 0xff004d2c : 0xff3ec488),
+                juce::Colour(0xff004f2d),
+                juce::Colour(latched ? 0xff159960 : 0xff26b576),
+                juce::Colour(0xffb4f5d8).withAlpha(latched ? 0.34f : 0.58f),
                 true
             };
         case PatternPushButton::CapColor::White:
@@ -609,6 +651,97 @@ void RhythmTransportButton::paintButton(juce::Graphics& g,
 }
 
 //==============================================================================
+// SeventhBarButton -- Unprinted dark-gray thin flat bar + amber active LED
+//==============================================================================
+SeventhBarButton::SeventhBarButton(HoldCallback onHoldChanged)
+    : juce::Button("7th Bar"),
+      holdFn_(std::move(onHoldChanged))
+{
+    setTooltip("ECB 7th Bar (SINGLE mode only): Tap to toggle 7th / m7 immediately on the current chord; auto-clears on next chord. Assignable MIDI CC / Pitch Bend in Settings.");
+}
+
+void SeventhBarButton::mouseDown(const juce::MouseEvent& event)
+{
+    if (!event.mods.isPopupMenu())
+    {
+        if (holdFn_)
+        {
+            holdFn_(true);
+        }
+        repaint();
+    }
+    juce::Button::mouseDown(event);
+}
+
+void SeventhBarButton::mouseUp(const juce::MouseEvent& event)
+{
+    juce::Button::mouseUp(event);
+    if (holdFn_)
+    {
+        holdFn_(false);
+    }
+    repaint();
+}
+
+void SeventhBarButton::setActiveIndicator(bool active) noexcept
+{
+    if (activeIndicator_ != active)
+    {
+        activeIndicator_ = active;
+        repaint();
+    }
+}
+
+void SeventhBarButton::paintButton(juce::Graphics& g,
+                                   bool shouldDrawButtonAsHighlighted,
+                                   bool shouldDrawButtonAsDown)
+{
+    const bool held = shouldDrawButtonAsDown || forcedHold_;
+    const bool ledOn = activeIndicator_;
+    const auto full = getLocalBounds().toFloat();
+
+    // Left amber LED indicator reflects latched/active 7th state on the current chord
+    const float ledR = std::clamp(full.getHeight() * 0.16f, 4.2f, 5.4f);
+    const float ledCx = full.getX() + ledR + 3.5f;
+    const float ledCy = full.getCentreY();
+    if (ledOn)
+    {
+        g.setColour(rb_palette::amberLed.withAlpha(0.38f));
+        g.fillEllipse(ledCx - ledR * 1.9f, ledCy - ledR * 1.9f, ledR * 3.8f, ledR * 3.8f);
+    }
+    g.setColour(juce::Colour(0xff0b0a09));
+    g.fillEllipse(ledCx - ledR - 1.2f, ledCy - ledR - 1.2f, (ledR + 1.2f) * 2.0f, (ledR + 1.2f) * 2.0f);
+    g.setColour(ledOn ? rb_palette::amberLed : juce::Colour(0xff383128));
+    g.fillEllipse(ledCx - ledR, ledCy - ledR, ledR * 2.0f, ledR * 2.0f);
+    if (ledOn)
+    {
+        g.setColour(juce::Colours::white.withAlpha(0.55f));
+        g.fillEllipse(ledCx - ledR * 0.45f, ledCy - ledR * 0.50f, ledR * 0.45f, ledR * 0.35f);
+    }
+
+    // Recessed slot cutout holding the unprinted dark-gray flat bar
+    const auto slot = full.withTrimmedLeft(ledR * 2.0f + 11.0f).reduced(0.0f, 1.5f);
+    g.setColour(juce::Colour(0xff0a0908));
+    g.fillRoundedRectangle(slot, 3.0f);
+    g.setColour(ledOn ? rb_palette::amberLed.withAlpha(0.80f) : juce::Colour(0xff3c3732));
+    g.drawRoundedRectangle(slot.reduced(0.4f), 3.0f, ledOn ? 1.15f : 0.9f);
+
+    // Physical bar travel reflects mouse press ONLY so the bar springs right back up and stays clearly clickable
+    const float dep = held ? 2.8f : 0.0f;
+    const auto bar = slot.reduced(2.0f, 2.0f).withTrimmedTop(dep).withTrimmedBottom(std::max(0.0f, 2.8f - dep));
+    const float boost = shouldDrawButtonAsHighlighted ? 0.08f : 0.0f;
+    juce::ColourGradient barGrad(
+        juce::Colour(held ? 0xff3b3936 : 0xff524f4b).brighter(boost), bar.getCentreX(), bar.getY(),
+        juce::Colour(held ? 0xff242321 : 0xff312f2d).brighter(boost), bar.getCentreX(), bar.getBottom(), false);
+    g.setGradientFill(barGrad);
+    g.fillRoundedRectangle(bar, 2.4f);
+    g.setColour(ledOn ? rb_palette::amberLed.withAlpha(0.42f) : juce::Colour(0xff746f68).withAlpha(0.58f));
+    g.drawHorizontalLine(static_cast<int>(std::round(bar.getY() + 0.8f)), bar.getX() + 3.0f, bar.getRight() - 3.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.drawRoundedRectangle(bar.reduced(0.3f), 2.4f, 0.8f);
+}
+
+//==============================================================================
 // AuditionPadButton
 //==============================================================================
 AuditionPadButton::AuditionPadButton(const juce::String& voiceLabel, int gmMidiNote)
@@ -674,13 +807,17 @@ RhythmboxPanel::RhythmboxPanel(juce::AudioProcessorValueTreeState& apvts,
                                HoldCallback onStartHeld,
                                HoldCallback onStopHeld,
                                MidiFlashCallback consumeMidiFlash,
-                               bool isStandaloneApp)
+                               bool isStandaloneApp,
+                               HoldCallback onSeventhBarHeld,
+                               std::function<bool()> getSeventhBarActive)
     : apvts_(apvts),
       auditionFn_(std::move(onAuditionVoice)),
       telemetryFn_(std::move(getTelemetry)),
       mode_(mode),
       startHoldFn_(std::move(onStartHeld)),
       stopHoldFn_(std::move(onStopHeld)),
+      seventhBarHoldFn_(std::move(onSeventhBarHeld)),
+      seventhBarActiveFn_(std::move(getSeventhBarActive)),
       midiFlashFn_(std::move(consumeMidiFlash)),
       isStandaloneApp_(isStandaloneApp)
 {
@@ -818,6 +955,80 @@ RhythmboxPanel::RhythmboxPanel(juce::AudioProcessorValueTreeState& apvts,
     rhythmStopBtn_->setTooltip("Stop Rhythm: Equivalent to expression-pedal Rhythm Stop switch; stops rhythm & inhibits start while held (keeps RHYTHM armed)");
     addAndMakeVisible(*rhythmStopBtn_);
 
+    if (mode_ == RhythmboxPanelMode::OrganEmbedded)
+    {
+        auto makeEcbBtn = [this](std::unique_ptr<PatternPushButton>& slot,
+                                 PatternPushButton::CapColor color,
+                                 const char* paramId,
+                                 const char* tooltip)
+        {
+            slot = std::make_unique<PatternPushButton>(color);
+            slot->setTooltip(tooltip);
+            addAndMakeVisible(*slot);
+            if (apvts_.getParameter(paramId) != nullptr)
+            {
+                buttonAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+                    apvts_, paramId, *slot));
+            }
+        };
+
+        // Upper row: ELECTRO-CHORD (PIANO, BANJO) & ELECTRO-BASS (1-5, PATTERN)
+        makeEcbBtn(ecbPianoBtn_,   PatternPushButton::CapColor::Yellow, ecb_param_ids::piano,
+                   "Electro-Chord Piano (can layer with Banjo)");
+        makeEcbBtn(ecbBanjoBtn_,   PatternPushButton::CapColor::Green,  ecb_param_ids::banjo,
+                   "Electro-Chord Banjo (can layer with Piano)");
+        makeEcbBtn(ecbBass15Btn_,  PatternPushButton::CapColor::Black,  ecb_param_ids::bass15,
+                   "Electro-Bass 1-5: Alternate root and fifth (requires Pedal tone lever ON)");
+        makeEcbBtn(ecbBassPatBtn_, PatternPushButton::CapColor::White,  ecb_param_ids::bassPattern,
+                   "Electro-Bass Pattern: Rhythm bass pattern (takes priority over 1-5 when both pressed)");
+
+        // Lower row: ECB CONSTANT, SINGLE-MEMO, NORMAL/SINGLE, ECB
+        makeEcbBtn(ecbConstBtn_,   PatternPushButton::CapColor::Black,  ecb_param_ids::constant,
+                   "ECB Constant: Sustain chord and bass continuously without rhythm gating");
+        makeEcbBtn(ecbMemoBtn_,    PatternPushButton::CapColor::White,  ecb_param_ids::memory,
+                   "Single-Memo: Latch chord & bass in SINGLE mode (disabled when BREAK is ON or in NORMAL mode)");
+        makeEcbBtn(ecbModeBtn_,    PatternPushButton::CapColor::Black,  ecb_param_ids::single,
+                   "UP = NORMAL (Lower C2-C5 layered), DOWN = SINGLE (C2-B2 Maj, C3-B3 Min; Lower muted)");
+        makeEcbBtn(ecbEnableBtn_,  PatternPushButton::CapColor::Red,    ecb_param_ids::enabled,
+                   "ECB: Master ON/OFF for Electro Chord Bass II");
+
+        ecbModeBtn_->onClick = [this]() { repaint(ecbCardBounds_); };
+
+        ecbVolumeSlider_.setLookAndFeel(&lookAndFeel_);
+        ecbVolumeSlider_.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f,
+                                             juce::MathConstants<float>::pi * 2.75f,
+                                             true);
+        ecbVolumeSlider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 48, 15);
+        ecbVolumeSlider_.setNumDecimalPlacesToDisplay(2);
+        addAndMakeVisible(ecbVolumeSlider_);
+        if (apvts_.getParameter(ecb_param_ids::volume) != nullptr)
+        {
+            sliderAttachments_.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+                apvts_, ecb_param_ids::volume, ecbVolumeSlider_));
+        }
+        ecbVolumeSlider_.textFromValueFunction = [](double v)
+        {
+            return juce::String(static_cast<int>(std::lround(v * 100.0))) + "%";
+        };
+        ecbVolumeSlider_.valueFromTextFunction = [](const juce::String& s)
+        {
+            return s.containsChar('%') ? (s.getDoubleValue() * 0.01) : s.getDoubleValue();
+        };
+        ecbVolumeSlider_.setDoubleClickReturnValue(true, 0.85);
+        ecbVolumeSlider_.setTooltip("Electro-Chord Volume (scales chord bus level; Provisional linear taper)");
+        ecbVolumeSlider_.updateText();
+
+        ecbSeventhBarBtn_ = std::make_unique<SeventhBarButton>(
+            [this](bool held)
+            {
+                if (seventhBarHoldFn_)
+                {
+                    seventhBarHoldFn_(held);
+                }
+            });
+        addAndMakeVisible(*ecbSeventhBarBtn_);
+    }
+
     if (mode_ == RhythmboxPanelMode::Standalone)
     {
         // Bottom 11 GM Voice Audition Pads
@@ -860,9 +1071,14 @@ RhythmboxPanel::~RhythmboxPanel()
     {
         stopHoldFn_(false);
     }
+    if (seventhBarHoldFn_)
+    {
+        seventhBarHoldFn_(false);
+    }
     toneSlider_.setLookAndFeel(nullptr);
     volumeSlider_.setLookAndFeel(nullptr);
     bpmSlider_.setLookAndFeel(nullptr);
+    ecbVolumeSlider_.setLookAndFeel(nullptr);
     multiPatternBtn_.setLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
 }
@@ -1005,7 +1221,7 @@ void RhythmboxPanel::timerCallback()
         if (variationSquareBtn_)
         {
             variationSquareBtn_->setAlpha(variationSupported_ ? 1.0f : 0.58f);
-            repaint(actionCardBounds_);
+            repaint(mode_ == RhythmboxPanelMode::OrganEmbedded ? ecbCardBounds_ : actionCardBounds_);
         }
     }
 
@@ -1045,8 +1261,12 @@ void RhythmboxPanel::timerCallback()
     }
     else
     {
-        repaint(lampMultiCardBounds_);
-        repaint(knobCardBounds_);
+        if (ecbSeventhBarBtn_ && seventhBarActiveFn_)
+        {
+            ecbSeventhBarBtn_->setActiveIndicator(seventhBarActiveFn_());
+        }
+        repaint(rhythmCtrlCardBounds_);
+        repaint(ecb7thLabelBounds_);
     }
 }
 
@@ -1283,32 +1503,23 @@ void RhythmboxPanel::paintOrganEmbedded(juce::Graphics& g)
         g.drawRoundedRectangle(rect.toFloat().reduced(0.5f), 6.0f, 1.0f);
     };
 
-    // Section 1: 2x8 Rhythm Pattern Matrix
+    // Card 1: 2x8 Rhythm Pattern Matrix
     paintPatternMatrixCard(g);
 
-    // Section 2: Vertical {Red Tempo Lamp, Multi-Pattern} column (no BPM/Step text per spec)
-    drawCard(lampMultiCardBounds_);
-    {
-        g.setColour(rb_palette::mutedText);
-        g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
-        g.drawFittedText("TEMPO LAMP", lampMultiHeaderBounds_, juce::Justification::centred, 1, 0.75f);
-        drawTempoLamp(g, tempoLampBounds_);
-    }
-
-    // Section 3: 3 Knobs (TONE, VOLUME, TEMPO) with labels BELOW + External Tempo indicator below TEMPO
-    drawCard(knobCardBounds_);
+    // Card 2: Unified Rhythm Control (3 knobs above, Tempo Lamp + START/STOP + Multi-Pattern below)
+    drawCard(rhythmCtrlCardBounds_);
     {
         const char* knobNames[3] = {"TONE", "VOLUME", "TEMPO"};
         for (std::size_t k = 0; k < 3; ++k)
         {
             g.setColour(rb_palette::creamText);
-            g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-            g.drawFittedText(knobNames[k], knobLabelBounds_[k], juce::Justification::centred, 1);
+            g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+            g.drawFittedText(knobNames[k], knobLabelBounds_[k], juce::Justification::centred, 1, 0.72f);
         }
 
         if (toneSubLabelBounds_.getWidth() > 24)
         {
-            g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+            g.setFont(juce::Font(juce::FontOptions(7.6f, juce::Font::bold)));
             g.setColour(rb_palette::mutedText);
             g.drawText("DRUM", toneSubLabelBounds_, juce::Justification::bottomLeft, false);
             g.drawText("CYM", toneSubLabelBounds_, juce::Justification::bottomRight, false);
@@ -1320,13 +1531,248 @@ void RhythmboxPanel::paintOrganEmbedded(juce::Graphics& g)
         {
             const juce::String extLabel = (syncIdx == 2) ? "HOST SYNC" : "HOST TEMPO";
             g.setColour(telemetry_.lamp.usingHostBpm ? rb_palette::amberLed : rb_palette::mutedText);
-            g.setFont(juce::Font(juce::FontOptions(9.2f, juce::Font::bold)));
-            g.drawFittedText(extLabel, tempoModeLabelBounds_, juce::Justification::centred, 1, 0.72f);
+            g.setFont(juce::Font(juce::FontOptions(8.2f, juce::Font::bold)));
+            g.drawFittedText(extLabel, tempoModeLabelBounds_, juce::Justification::centred, 1, 0.70f);
+        }
+
+        // Subtle horizontal divider separating knobs from transport/lamp row
+        g.setColour(rb_palette::cardBorder.withAlpha(0.85f));
+        g.drawHorizontalLine(rhythmCtrlDividerY_,
+                             static_cast<float>(rhythmCtrlCardBounds_.getX() + 10),
+                             static_cast<float>(rhythmCtrlCardBounds_.getRight() - 10));
+
+        drawTempoLamp(g, tempoLampBounds_);
+        g.setColour(rb_palette::mutedText);
+        g.setFont(juce::Font(juce::FontOptions(8.4f, juce::Font::bold)));
+        g.drawFittedText("TEMPO", tempoLampLabelBounds_, juce::Justification::centred, 1, 0.70f);
+
+        if (!transportWellBounds_.isEmpty())
+        {
+            const auto tw = transportWellBounds_.toFloat();
+            g.setColour(juce::Colour(0xff0c0b0a));
+            g.fillRoundedRectangle(tw, 4.5f);
+            g.setColour(juce::Colour(0xff3b352f));
+            g.drawRoundedRectangle(tw, 4.5f, 1.0f);
+
+            const char* transportNames[2] = {"START", "STOP"};
+            g.setFont(juce::Font(juce::FontOptions(8.6f, juce::Font::bold)));
+            g.setColour(rb_palette::creamText);
+            for (std::size_t k = 0; k < 2; ++k)
+            {
+                g.drawFittedText(transportNames[k], transportLabelBounds_[k], juce::Justification::centred, 1, 0.72f);
+            }
         }
     }
 
-    // Section 4: Square Action Buttons (BREAK White, VARIATION Black, RHYTHM Red) + START / STOP transport buttons
-    paintActionCard(g);
+    // Card 3: Electro Chord Bass II Panel
+    paintEcbCard(g);
+}
+
+void RhythmboxPanel::drawEcbLogo(juce::Graphics& g, juce::Rectangle<int> bounds) const
+{
+    if (bounds.getWidth() < 80 || bounds.getHeight() < 16)
+    {
+        return;
+    }
+
+    const juce::String text = "Electro Chord Bass II";
+    const float h = static_cast<float>(bounds.getHeight());
+    const float fontSize = std::clamp(h * 0.78f, 14.0f, 23.0f);
+    juce::Font logoFont(juce::FontOptions("Georgia", fontSize, juce::Font::bold));
+    g.setFont(logoFont);
+
+    const int n = text.length();
+    std::vector<float> adv(static_cast<std::size_t>(n), 0.0f);
+    float totalW = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        const juce::String ch = juce::String::charToString(text[i]);
+        float w = juce::TextLayout::getStringWidth(logoFont, ch);
+        if (text[i] == ' ')
+        {
+            w = std::max(w, fontSize * 0.24f);
+        }
+        adv[static_cast<std::size_t>(i)] = w;
+        totalW += w;
+    }
+
+    const float maxAllowedW = static_cast<float>(bounds.getWidth() - 16);
+    const float xScale = (totalW > maxAllowedW && totalW > 1.0f) ? (maxAllowedW / totalW) : 1.0f;
+    const float scaledTotalW = totalW * xScale;
+    const float startX = static_cast<float>(bounds.getCentreX()) - scaledTotalW * 0.5f;
+    const float midY = static_cast<float>(bounds.getCentreY()) + fontSize * 0.26f;
+    const float amp = std::clamp(h * 0.14f, 2.2f, 4.4f);
+
+    auto waveY = [midY, amp](float t) noexcept
+    {
+        return midY - amp * std::sin(juce::MathConstants<float>::twoPi * (t - 0.08f));
+    };
+
+    const juce::Colour ink(0xffdad3c4);
+    g.setColour(ink);
+
+    std::vector<float> charLeft(static_cast<std::size_t>(n), 0.0f);
+    std::vector<float> charRight(static_cast<std::size_t>(n), 0.0f);
+    std::vector<float> charMidT(static_cast<std::size_t>(n), 0.0f);
+
+    float cx = startX;
+    for (int i = 0; i < n; ++i)
+    {
+        const float w = adv[static_cast<std::size_t>(i)] * xScale;
+        charLeft[static_cast<std::size_t>(i)] = cx;
+        charRight[static_cast<std::size_t>(i)] = cx + w;
+        const float t = (scaledTotalW > 1.0f) ? ((cx + 0.5f * w - startX) / scaledTotalW) : 0.0f;
+        charMidT[static_cast<std::size_t>(i)] = t;
+
+        if (text[i] != ' ')
+        {
+            const float yBase = waveY(t);
+            const float slope = -amp * juce::MathConstants<float>::twoPi *
+                                std::cos(juce::MathConstants<float>::twoPi * (t - 0.08f)) /
+                                std::max(1.0f, scaledTotalW);
+            const float angle = std::atan(slope) * 0.55f;
+
+            juce::Graphics::ScopedSaveState state(g);
+            g.addTransform(juce::AffineTransform::rotation(angle, cx + 0.5f * w, yBase));
+            const juce::String ch = juce::String::charToString(text[i]);
+            g.drawText(ch,
+                       juce::Rectangle<float>(cx - 2.0f, yBase - fontSize * 0.92f, w + 4.0f, fontSize * 1.15f).toNearestInt(),
+                       juce::Justification::centred, false);
+        }
+        cx += w;
+    }
+
+    // Crisp horizontal overbars curving above "ectro" [2..6], "hord" [9..12], and "ass" [15..17]
+    const std::array<std::pair<int, int>, 3> overbars = {{{2, 6}, {9, 12}, {15, 17}}};
+    const float barOffset = fontSize * 0.66f;
+    for (const auto& [i0, i1] : overbars)
+    {
+        juce::Path bar;
+        const float xStart = charLeft[static_cast<std::size_t>(i0)] + 0.5f;
+        const float xEnd = charRight[static_cast<std::size_t>(i1)] - 0.5f;
+        const int segs = 12;
+        for (int s = 0; s <= segs; ++s)
+        {
+            const float frac = static_cast<float>(s) / static_cast<float>(segs);
+            const float x = xStart + frac * (xEnd - xStart);
+            const float t = (scaledTotalW > 1.0f) ? ((x - startX) / scaledTotalW) : 0.0f;
+            const float y = waveY(t) - barOffset;
+            if (s == 0)
+            {
+                bar.startNewSubPath(x, y);
+            }
+            else
+            {
+                bar.lineTo(x, y);
+            }
+        }
+        g.strokePath(bar, juce::PathStrokeType(std::clamp(fontSize * 0.075f, 1.05f, 1.6f)));
+    }
+}
+
+void RhythmboxPanel::paintEcbCard(juce::Graphics& g) const
+{
+    g.setColour(rb_palette::cardBg);
+    g.fillRoundedRectangle(ecbCardBounds_.toFloat(), 6.0f);
+    g.setColour(rb_palette::cardBorder);
+    g.drawRoundedRectangle(ecbCardBounds_.toFloat().reduced(0.5f), 6.0f, 1.0f);
+
+    // ELECTRO-CHORD VOLUME label
+    g.setColour(rb_palette::creamText);
+    g.setFont(juce::Font(juce::FontOptions(8.0f, juce::Font::bold)));
+    g.drawFittedText("ELECTRO-CHORD\nVOLUME", ecbVolLabelBounds_, juce::Justification::centredTop, 2, 0.72f);
+
+    // Section brackets above upper 4-button row & RHYTHM bracket above cols 5-6
+    drawSectionBracket(g, ecbChordBracketBounds_, "ELECTRO-CHORD", 7.8f);
+    drawSectionBracket(g, ecbBassBracketBounds_, "ELECTRO-BASS", 7.8f);
+    drawSectionBracket(g, ecbRhythmBracketBounds_, "RHYTHM", 8.2f);
+
+    // Recessed bezel wells framing contiguous button banks
+    for (const auto& well : {ecbUpperWellBounds_, ecbLowerWellBounds_})
+    {
+        if (well.isEmpty())
+        {
+            continue;
+        }
+        const auto wf = well.toFloat();
+        g.setColour(juce::Colour(0xff0c0b0a));
+        g.fillRoundedRectangle(wf, 4.0f);
+        g.setColour(juce::Colour(0xff3b352f));
+        g.drawRoundedRectangle(wf, 4.0f, 1.0f);
+    }
+
+    // Upper row labels
+    static constexpr std::array<const char*, 4> kUpperLabels = {"PIANO", "BANJO", "1-5", "PATTERN"};
+    g.setFont(juce::Font(juce::FontOptions(8.2f, juce::Font::bold)));
+    g.setColour(rb_palette::creamText);
+    for (std::size_t k = 0; k < 4; ++k)
+    {
+        g.drawFittedText(kUpperLabels[k], ecbUpperLabelBounds_[k], juce::Justification::centredTop, 1, 0.68f);
+    }
+
+    // 2-position NORMAL / SINGLE latch icons & labels on column 3
+    const bool isSingle = (ecbModeBtn_ != nullptr) && ecbModeBtn_->getToggleState();
+    auto drawLatchCapGlyph = [&](float cx, float topY, bool raised)
+    {
+        const juce::Colour col = (raised ? !isSingle : isSingle) ? rb_palette::creamText : rb_palette::mutedText.withAlpha(0.75f);
+        g.setColour(col);
+        const float baseW = 14.0f;
+        const float capW = 6.6f;
+        const float capH = raised ? 4.4f : 2.2f;
+        const float baseH = 2.0f;
+        g.fillRect(cx - baseW * 0.5f, topY + capH, baseW, baseH);
+        g.fillRect(cx - capW * 0.5f, topY, capW, capH);
+    };
+
+    if (!ecbNormalLegendBounds_.isEmpty())
+    {
+        const float cx = static_cast<float>(ecbNormalLegendBounds_.getCentreX());
+        drawLatchCapGlyph(cx, static_cast<float>(ecbNormalLegendBounds_.getY() + 1), true);
+        g.setColour(!isSingle ? rb_palette::creamText : rb_palette::mutedText);
+        g.setFont(juce::Font(juce::FontOptions(7.6f, !isSingle ? juce::Font::bold : juce::Font::plain)));
+        g.drawFittedText("NORMAL", ecbNormalLegendBounds_.withTrimmedTop(8), juce::Justification::centredTop, 1, 0.68f);
+    }
+
+    // Lower row 7-button labels (with 2-line support and depressed latch icon above SINGLE)
+    const std::array<const char*, 7> lowerLabels = {
+        "BREAK",
+        "ECB\nCONSTANT",
+        "SINGLE\n-MEMO",
+        "SINGLE",
+        "ECB",
+        variationSupported_ ? "VARIATION" : "VAR (N/A)",
+        "RHYTHM"
+    };
+
+    for (std::size_t k = 0; k < 7; ++k)
+    {
+        const auto lblRect = ecbLowerLabelBounds_[k];
+        if (k == 3)
+        {
+            drawLatchCapGlyph(static_cast<float>(lblRect.getCentreX()), static_cast<float>(lblRect.getY() + 1), false);
+            g.setColour(isSingle ? rb_palette::creamText : rb_palette::mutedText);
+            g.setFont(juce::Font(juce::FontOptions(7.6f, isSingle ? juce::Font::bold : juce::Font::plain)));
+            g.drawFittedText(lowerLabels[k], lblRect.withTrimmedTop(7), juce::Justification::centredTop, 1, 0.68f);
+            continue;
+        }
+        const bool dimmed = (k == 5 && !variationSupported_);
+        g.setColour(dimmed ? rb_palette::mutedText.withAlpha(0.60f) : rb_palette::creamText);
+        const float lblFontPx = (lblRect.getWidth() < 42) ? 6.8f : 7.8f;
+        g.setFont(juce::Font(juce::FontOptions(lblFontPx, juce::Font::bold)));
+        g.drawFittedText(lowerLabels[k], lblRect.reduced(1, 0), juce::Justification::centredTop, 2, 0.50f);
+    }
+
+    // Bottom vintage S-curve Electro Chord Bass II logo
+    drawEcbLogo(g, ecbLogoBounds_);
+
+    // 7th Bar silkscreen label beside the unprinted dark-gray front bar
+    if (!ecb7thLabelBounds_.isEmpty())
+    {
+        const bool seventhActive = (seventhBarActiveFn_ && seventhBarActiveFn_());
+        g.setColour(seventhActive ? rb_palette::amberLed : rb_palette::mutedText);
+        g.setFont(juce::Font(juce::FontOptions(8.2f, juce::Font::bold)));
+        g.drawFittedText("7th", ecb7thLabelBounds_, juce::Justification::centredRight, 1, 0.72f);
+    }
 }
 
 int RhythmboxPanel::layoutPatternMatrixCard(juce::Rectangle<int> cardBounds)
@@ -1487,6 +1933,122 @@ void RhythmboxPanel::layoutActionCard(juce::Rectangle<int> cardBounds, int matri
     };
 }
 
+void RhythmboxPanel::layoutEcbCard(juce::Rectangle<int> cardBounds)
+{
+    ecbCardBounds_ = cardBounds;
+    auto inner = cardBounds.reduced(8, 5);
+    const int innerW = std::max(200, inner.getWidth());
+    const int innerH = std::max(140, inner.getHeight());
+
+    // Vertical fixed overhead for brackets, labels, NORMAL legend, and shared bottom strip (7th bar + logo)
+    const int topBracketH = 14;
+    const int upperLblH = 12;
+    const int midLegendH = 18;
+    const int lowerLblH = 22;
+    const int bottomStripH = juce::jlimit(34, 38, innerH / 6);
+    const int fixedV = topBracketH + upperLblH + midLegendH + lowerLblH + bottomStripH + 15;
+
+    // 7 contiguous concave square buttons (gapX = 0)
+    const int maxSqW = (innerW - 10) / 7;
+    const int maxSqH = static_cast<int>(std::floor(static_cast<float>(std::max(54, innerH - fixedV)) / 2.68f));
+    const int sq = std::clamp(std::min(maxSqW, maxSqH), 28, 46);
+    const int extrude = static_cast<int>(std::round(static_cast<float>(sq) * 0.34f));
+    const int btnH = sq + extrude;
+    const int baseOffsetY = static_cast<int>(std::round(static_cast<float>(extrude) * 0.90f));
+    const int wellPadX = 3;
+    const int visH = sq + baseOffsetY + 3;
+
+    const int lowerWellW = 7 * sq + wellPadX * 2;
+    const int lowerWellX = inner.getCentreX() - lowerWellW / 2;
+    const int col0X = lowerWellX + wellPadX;
+    const int col3X = col0X + 3 * sq;
+
+    const int totalContentH = topBracketH + 2 + visH + 2 + upperLblH + 2 + midLegendH + 2 + visH + 3 + lowerLblH + 4 + bottomStripH;
+    const int y0 = inner.getY() + std::max(0, (innerH - totalContentH) / 2);
+
+    const int upperBtnY = y0 + topBracketH + 2;
+    ecbUpperWellBounds_ = {col3X - wellPadX, upperBtnY + baseOffsetY, 4 * sq + wellPadX * 2, visH - baseOffsetY};
+
+    // Upper row: 4 contiguous buttons aligned directly above lower cols 3..6
+    std::array<PatternPushButton*, 4> upperBtns = {
+        ecbPianoBtn_.get(), ecbBanjoBtn_.get(), ecbBass15Btn_.get(), ecbBassPatBtn_.get()
+    };
+    const int upperLblY = ecbUpperWellBounds_.getBottom() + 2;
+    for (int c = 0; c < 4; ++c)
+    {
+        const int bx = col3X + c * sq;
+        if (upperBtns[static_cast<std::size_t>(c)] != nullptr)
+        {
+            upperBtns[static_cast<std::size_t>(c)]->setBounds(bx, upperBtnY, sq, btnH);
+        }
+        ecbUpperLabelBounds_[static_cast<std::size_t>(c)] = {bx - 2, upperLblY, sq + 4, upperLblH};
+    }
+
+    ecbChordBracketBounds_ = {col3X - 2, y0, 2 * sq + 2, topBracketH};
+    ecbBassBracketBounds_  = {col3X + 2 * sq, y0, 2 * sq + 2, topBracketH};
+
+    // ELECTRO-CHORD VOLUME knob positioned to the left of the upper row (above lower cols 0..2)
+    {
+        const int volZoneLeft = col0X - 4;
+        const int volZoneRight = col3X - wellPadX - 6;
+        const int volZoneW = std::max(60, volZoneRight - volZoneLeft);
+        const int volZoneTop = y0;
+        const int volZoneBot = upperLblY + upperLblH;
+        const int volLblH = 20;
+        const int volTextBoxH = 14;
+        const int availKnobH = std::max(38, (volZoneBot - volZoneTop) - volLblH - 1);
+        const int knobW = std::min(volZoneW, availKnobH + 16);
+        const int knobX = volZoneLeft + (volZoneW - knobW) / 2;
+        const int knobH = std::max(38, availKnobH);
+        ecbVolumeSlider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, std::min(50, knobW), volTextBoxH);
+        ecbVolumeSlider_.setBounds(knobX, volZoneTop, knobW, knobH);
+        ecbVolLabelBounds_ = {volZoneLeft - 2, volZoneTop + knobH + 1, volZoneW + 4, volLblH};
+    }
+
+    // Middle band: NORMAL icon/legend above col 3, RHYTHM bracket above cols 5..6
+    const int midY = upperLblY + upperLblH + 2;
+    ecbNormalLegendBounds_ = {col3X - 4, midY, sq + 8, midLegendH};
+    ecbRhythmBracketBounds_ = {col0X + 5 * sq - 1, midY + 2, 2 * sq + 2, midLegendH - 3};
+
+    // Lower row: 7 contiguous buttons (BREAK, ECB CONSTANT, SINGLE-MEMO, NORMAL/SINGLE, ECB, VARIATION, RHYTHM)
+    const int lowerBtnY = midY + midLegendH + 2;
+    ecbLowerWellBounds_ = {lowerWellX, lowerBtnY + baseOffsetY, lowerWellW, visH - baseOffsetY};
+
+    std::array<PatternPushButton*, 7> lowerBtns = {
+        breakBtn_.get(),
+        ecbConstBtn_.get(),
+        ecbMemoBtn_.get(),
+        ecbModeBtn_.get(),
+        ecbEnableBtn_.get(),
+        variationSquareBtn_.get(),
+        rhythmBtn_.get()
+    };
+    const int lowerLblY = ecbLowerWellBounds_.getBottom() + 3;
+    for (int c = 0; c < 7; ++c)
+    {
+        const int bx = col0X + c * sq;
+        if (lowerBtns[static_cast<std::size_t>(c)] != nullptr)
+        {
+            lowerBtns[static_cast<std::size_t>(c)]->setBounds(bx, lowerBtnY, sq, btnH);
+        }
+        ecbLowerLabelBounds_[static_cast<std::size_t>(c)] = {bx - 1, lowerLblY, sq + 2, lowerLblH};
+    }
+
+    // Shared bottom strip: tall (~2.5x) unprinted dark-gray 7th Bar on left + S-curve Electro Chord Bass II logo on right
+    const int stripY = lowerLblY + lowerLblH + 4;
+    const int lbl7thW = 24;
+    const int barW = std::clamp((innerW * 34) / 100, 122, 162);
+    const int leftX = inner.getX() + 4;
+    ecb7thLabelBounds_ = {leftX, stripY, lbl7thW, bottomStripH};
+    const int barX = leftX + lbl7thW + 4;
+    if (ecbSeventhBarBtn_)
+    {
+        ecbSeventhBarBtn_->setBounds(barX, stripY, barW, bottomStripH);
+    }
+    const int logoX = barX + barW + 8;
+    ecbLogoBounds_ = {logoX, stripY + 2, std::max(80, inner.getRight() - logoX), bottomStripH - 4};
+}
+
 void RhythmboxPanel::resized()
 {
     if (mode_ == RhythmboxPanelMode::OrganEmbedded)
@@ -1494,70 +2056,111 @@ void RhythmboxPanel::resized()
         auto area = getLocalBounds();
         deckBounds_ = area;
         const int gap = 8;
-        const int availW = std::max(400, deckBounds_.getWidth() - gap * 3);
+        const int availW = std::max(400, deckBounds_.getWidth() - gap * 2);
 
-        const int matrixW = std::clamp((availW * 42) / 100, 385, 510);
-        const int lampW = std::clamp((availW * 10) / 100, 98, 122);
-        const int actionW = std::clamp((availW * 20) / 100, 180, 255);
-        const int knobW = std::max(210, availW - matrixW - lampW - actionW);
+        const int matrixW = std::clamp((availW * 38) / 100, 345, 455);
+        const int ctrlW   = std::clamp((availW * 22) / 100, 206, 265);
 
         auto row = deckBounds_;
         const auto mBounds = row.removeFromLeft(matrixW);
         row.removeFromLeft(gap);
-        lampMultiCardBounds_ = row.removeFromLeft(lampW);
+        rhythmCtrlCardBounds_ = row.removeFromLeft(ctrlW);
         row.removeFromLeft(gap);
-        knobCardBounds_ = row.removeFromLeft(knobW);
-        row.removeFromLeft(gap);
-        const auto aBounds = row;
+        const auto eBounds = row;
 
-        // 1. 2x8 Rhythm Pattern Matrix
-        const int matrixSq = layoutPatternMatrixCard(mBounds);
+        // Card 1: 2x8 Rhythm Pattern Matrix
+        layoutPatternMatrixCard(mBounds);
 
-        // 2. Vertical {Red Tempo Lamp, Multi-Pattern} column
+        // Card 2: Unified Rhythm Control (Top: TONE/VOLUME/TEMPO | Bottom: Lamp + START/STOP + Multi-Pattern)
         {
-            auto lInner = lampMultiCardBounds_.reduced(5, 8);
-            lampMultiHeaderBounds_ = lInner.removeFromTop(16);
-            auto multiArea = lInner.removeFromBottom(28);
-            const int lampSz = std::min(36, std::min(lInner.getWidth() - 12, lInner.getHeight() - 12));
-            tempoLampBounds_ = juce::Rectangle<int>(0, 0, lampSz, lampSz).withCentre(lInner.getCentre());
-            multiPatternBtn_.setBounds(multiArea.reduced(2, 1));
-        }
+            auto cInner = rhythmCtrlCardBounds_.reduced(6, 5);
+            const int topH = std::max(96, (cInner.getHeight() * 55) / 100);
+            auto topArea = cInner.removeFromTop(topH);
+            rhythmCtrlDividerY_ = cInner.getY() + 2;
+            cInner.removeFromTop(5);
 
-        // 3. 3 Knobs (TONE, VOLUME, TEMPO) with labels BELOW + External Tempo notice below TEMPO
-        {
-            auto kInner = knobCardBounds_.reduced(6, 6);
-            const int colW = kInner.getWidth() / 3;
-            const int textBoxH = 16;
-            const int textGap = 2;
-            const int labelH = 15;
-            const int modeH = 14;
-            const int dialSz = std::clamp(
-                std::min(colW - 4, kInner.getHeight() - textBoxH - textGap - labelH - modeH - 6),
-                48, 102);
-            const int totalStackH = dialSz + textBoxH + textGap + labelH + modeH;
-            const int topY = kInner.getY() + std::max(0, (kInner.getHeight() - totalStackH) / 2);
-
-            juce::Slider* knobs[3] = {&toneSlider_, &volumeSlider_, &bpmSlider_};
-            for (int k = 0; k < 3; ++k)
+            // Top 3 knobs
             {
-                const int colX = kInner.getX() + k * colW + 2;
-                const int cellW = std::max(24, colW - 4);
-                knobs[k]->setBounds(colX, topY, cellW, dialSz + textBoxH);
-                if (k == 0)
+                const int colW = topArea.getWidth() / 3;
+                const int textBoxH = 15;
+                const int textGap = 1;
+                const int labelH = 13;
+                const int modeH = 12;
+                const int dialSz = std::clamp(
+                    std::min(colW - 4, topArea.getHeight() - textBoxH - textGap - labelH - modeH - 2),
+                    42, 74);
+                const int totalStackH = dialSz + textBoxH + textGap + labelH + modeH;
+                const int topY = topArea.getY() + std::max(0, (topArea.getHeight() - totalStackH) / 2);
+
+                juce::Slider* knobs[3] = {&toneSlider_, &volumeSlider_, &bpmSlider_};
+                for (int k = 0; k < 3; ++k)
                 {
-                    toneSubLabelBounds_ = {colX + 2, topY + dialSz - 12, std::max(10, cellW - 4), 12};
+                    const int colX = topArea.getX() + k * colW + 1;
+                    const int cellW = std::max(24, colW - 2);
+                    knobs[k]->setTextBoxStyle(juce::Slider::TextBoxBelow, false, std::min(50, cellW), textBoxH);
+                    knobs[k]->setBounds(colX, topY, cellW, dialSz + textBoxH);
+                    if (k == 0)
+                    {
+                        toneSubLabelBounds_ = {colX + 1, topY + dialSz - 11, std::max(10, cellW - 2), 11};
+                    }
+                    const int lblY = topY + dialSz + textBoxH + textGap;
+                    knobLabelBounds_[static_cast<std::size_t>(k)] = {colX, lblY, cellW, labelH};
+                    if (k == 2)
+                    {
+                        tempoModeLabelBounds_ = {colX - 4, lblY + labelH, cellW + 8, modeH};
+                    }
                 }
-                const int lblY = topY + dialSz + textBoxH + textGap;
-                knobLabelBounds_[static_cast<std::size_t>(k)] = {colX, lblY, cellW, labelH};
-                if (k == 2)
+            }
+
+            // Bottom: [Tempo Lamp | START / STOP] + Multi-Pattern checkbox underneath
+            {
+                const int multiH = 20;
+                auto multiArea = cInner.removeFromBottom(multiH);
+                const int multiW = std::min(cInner.getWidth() - 8, 128);
+                multiPatternBtn_.setBounds(multiArea.withSizeKeepingCentre(multiW, multiH));
+                cInner.removeFromBottom(2);
+
+                const int ssSide = std::clamp(cInner.getHeight() - 24, 26, 36);
+                const int ssPad = 4;
+                const int ssGap = 6;
+                const int trBezelW = ssSide * 2 + ssGap + ssPad * 2;
+                const int trBezelH = ssSide + ssPad * 2;
+                const int trLblH = 12;
+                const int lampColW = 38;
+                const int groupGap = 14;
+                const int totalGroupW = lampColW + groupGap + trBezelW;
+                const int groupX = cInner.getCentreX() - totalGroupW / 2;
+                const int trY = cInner.getY() + std::max(0, (cInner.getHeight() - (trBezelH + trLblH + 2)) / 2);
+
+                const int lampSz = std::clamp(ssSide - 2, 24, 30);
+                tempoLampBounds_ = juce::Rectangle<int>(
+                    groupX + (lampColW - lampSz) / 2,
+                    trY + (trBezelH - lampSz) / 2,
+                    lampSz, lampSz);
+                tempoLampLabelBounds_ = {groupX - 4, trY + trBezelH + 2, lampColW + 8, trLblH};
+
+                const int trWellX = groupX + lampColW + groupGap;
+                transportWellBounds_ = {trWellX, trY, trBezelW, trBezelH};
+                const int startX = trWellX + ssPad;
+                const int stopX = startX + ssSide + ssGap;
+                const int btnY = trY + ssPad;
+                if (rhythmStartBtn_)
                 {
-                    tempoModeLabelBounds_ = {colX - 4, lblY + labelH, cellW + 8, modeH};
+                    rhythmStartBtn_->setBounds(startX, btnY, ssSide, ssSide);
                 }
+                if (rhythmStopBtn_)
+                {
+                    rhythmStopBtn_->setBounds(stopX, btnY, ssSide, ssSide);
+                }
+
+                const int trLblW = ssSide + 10;
+                transportLabelBounds_[0] = {startX + ssSide / 2 - trLblW / 2, trY + trBezelH + 2, trLblW, trLblH};
+                transportLabelBounds_[1] = {stopX + ssSide / 2 - trLblW / 2, trY + trBezelH + 2, trLblW, trLblH};
             }
         }
 
-        // 4. 3 Square Action Buttons + START / STOP transport buttons
-        layoutActionCard(aBounds, matrixSq);
+        // Card 3: Electro Chord Bass II Panel
+        layoutEcbCard(eBounds);
         return;
     }
 

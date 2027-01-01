@@ -69,7 +69,9 @@ public:
     {
         White,
         Black,
-        Red
+        Red,
+        Yellow,
+        Green
     };
 
     using PressStateCallback = std::function<void(bool isDown)>;
@@ -137,6 +139,38 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RhythmTransportButton)
 };
 
+class SeventhBarButton final : public juce::Button
+{
+public:
+    using HoldCallback = std::function<void(bool isDown)>;
+
+    explicit SeventhBarButton(HoldCallback onHoldChanged = {});
+
+    void mouseDown(const juce::MouseEvent& event) override;
+    void mouseUp(const juce::MouseEvent& event) override;
+    void setActiveIndicator(bool active) noexcept;
+    void triggerHoldForTest(bool isDown)
+    {
+        forcedHold_ = isDown;
+        if (holdFn_)
+        {
+            holdFn_(isDown);
+        }
+        repaint();
+    }
+
+    void paintButton(juce::Graphics& g,
+                     bool shouldDrawButtonAsHighlighted,
+                     bool shouldDrawButtonAsDown) override;
+
+private:
+    bool forcedHold_ = false;
+    bool activeIndicator_ = false;
+    HoldCallback holdFn_;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SeventhBarButton)
+};
+
 class AuditionPadButton final : public juce::TextButton
 {
 public:
@@ -179,7 +213,9 @@ public:
                    HoldCallback onStartHeld = {},
                    HoldCallback onStopHeld = {},
                    MidiFlashCallback consumeMidiFlash = {},
-                   bool isStandaloneApp = false);
+                   bool isStandaloneApp = false,
+                   HoldCallback onSeventhBarHeld = {},
+                   std::function<bool()> getSeventhBarActive = {});
     ~RhythmboxPanel() override;
 
     void paint(juce::Graphics& g) override;
@@ -196,7 +232,18 @@ public:
     PatternPushButton& rhythmButton() noexcept { return *rhythmBtn_; }
     RhythmTransportButton& rhythmStartButton() noexcept { return *rhythmStartBtn_; }
     RhythmTransportButton& rhythmStopButton() noexcept { return *rhythmStopBtn_; }
+    juce::Slider& ecbVolumeSlider() noexcept { return ecbVolumeSlider_; }
+    PatternPushButton& ecbPianoButton() noexcept { return *ecbPianoBtn_; }
+    PatternPushButton& ecbBanjoButton() noexcept { return *ecbBanjoBtn_; }
+    PatternPushButton& ecbBass15Button() noexcept { return *ecbBass15Btn_; }
+    PatternPushButton& ecbBassPatternButton() noexcept { return *ecbBassPatBtn_; }
+    PatternPushButton& ecbConstantButton() noexcept { return *ecbConstBtn_; }
+    PatternPushButton& ecbMemoryButton() noexcept { return *ecbMemoBtn_; }
+    PatternPushButton& ecbModeButton() noexcept { return *ecbModeBtn_; }
+    PatternPushButton& ecbEnableButton() noexcept { return *ecbEnableBtn_; }
+    SeventhBarButton& ecbSeventhBarButton() noexcept { return *ecbSeventhBarBtn_; }
     void handlePatternPressState(std::size_t idx, bool isPressed);
+    void tickTimerForTest() { timerCallback(); }
 
 private:
     void timerCallback() override;
@@ -204,8 +251,11 @@ private:
     void paintOrganEmbedded(juce::Graphics& g);
     void paintPatternMatrixCard(juce::Graphics& g) const;
     void paintActionCard(juce::Graphics& g) const;
+    void paintEcbCard(juce::Graphics& g) const;
+    void drawEcbLogo(juce::Graphics& g, juce::Rectangle<int> bounds) const;
     int layoutPatternMatrixCard(juce::Rectangle<int> cardBounds);
     void layoutActionCard(juce::Rectangle<int> cardBounds, int matrixSq);
+    void layoutEcbCard(juce::Rectangle<int> cardBounds);
     void drawTempoLamp(juce::Graphics& g, juce::Rectangle<int> bounds) const;
     void handlePatternButtonClick(std::size_t clickedIndex);
     void handleMultiPatternToggle();
@@ -218,6 +268,8 @@ private:
     RhythmboxPanelMode mode_ = RhythmboxPanelMode::Standalone;
     HoldCallback startHoldFn_;
     HoldCallback stopHoldFn_;
+    HoldCallback seventhBarHoldFn_;
+    std::function<bool()> seventhBarActiveFn_;
     MidiFlashCallback midiFlashFn_;
     bool isStandaloneApp_ = false;
     RhythmboxLookAndFeel lookAndFeel_;
@@ -240,12 +292,25 @@ private:
     // Multi-Pattern toggle
     juce::ToggleButton multiPatternBtn_{"Multi-Pattern"};
 
+    // Embedded Electro Chord Bass II controls (OrganEmbedded mode only)
+    juce::Slider ecbVolumeSlider_{juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow};
+    std::unique_ptr<PatternPushButton> ecbPianoBtn_;
+    std::unique_ptr<PatternPushButton> ecbBanjoBtn_;
+    std::unique_ptr<PatternPushButton> ecbBass15Btn_;
+    std::unique_ptr<PatternPushButton> ecbBassPatBtn_;
+    std::unique_ptr<PatternPushButton> ecbConstBtn_;
+    std::unique_ptr<PatternPushButton> ecbMemoBtn_;
+    std::unique_ptr<PatternPushButton> ecbModeBtn_;
+    std::unique_ptr<PatternPushButton> ecbEnableBtn_;
+    std::unique_ptr<SeventhBarButton> ecbSeventhBarBtn_;
+
     // Bottom 11 GM drum audition pads (Standalone)
     std::array<std::unique_ptr<AuditionPadButton>, ke310::rhythmbox::kNumVoices> padButtons_;
 
     // Cached layout frames for clean paint()
     juce::Rectangle<int> headerBounds_;
     juce::Rectangle<int> tempoLampBounds_;
+    juce::Rectangle<int> tempoLampLabelBounds_;
     juce::Rectangle<int> statusTextBounds_;
     juce::Rectangle<int> meterBounds_;
     juce::Rectangle<int> deckBounds_;
@@ -255,6 +320,8 @@ private:
     juce::Rectangle<int> lampMultiCardBounds_;
     juce::Rectangle<int> lampMultiHeaderBounds_;
     juce::Rectangle<int> knobCardBounds_;
+    juce::Rectangle<int> rhythmCtrlCardBounds_;
+    int rhythmCtrlDividerY_ = 0;
     juce::Rectangle<int> knobBracketBounds_;
     std::array<juce::Rectangle<int>, 3> knobLabelBounds_{};
     juce::Rectangle<int> toneSubLabelBounds_;
@@ -265,6 +332,18 @@ private:
     std::array<juce::Rectangle<int>, 3> actionLabelBounds_{};
     juce::Rectangle<int> transportWellBounds_;
     std::array<juce::Rectangle<int>, 2> transportLabelBounds_{};
+    juce::Rectangle<int> ecbCardBounds_;
+    juce::Rectangle<int> ecbVolLabelBounds_;
+    juce::Rectangle<int> ecbChordBracketBounds_;
+    juce::Rectangle<int> ecbBassBracketBounds_;
+    juce::Rectangle<int> ecbRhythmBracketBounds_;
+    juce::Rectangle<int> ecbUpperWellBounds_;
+    juce::Rectangle<int> ecbLowerWellBounds_;
+    std::array<juce::Rectangle<int>, 4> ecbUpperLabelBounds_{};
+    std::array<juce::Rectangle<int>, 7> ecbLowerLabelBounds_{};
+    juce::Rectangle<int> ecbNormalLegendBounds_;
+    juce::Rectangle<int> ecbLogoBounds_;
+    juce::Rectangle<int> ecb7thLabelBounds_;
     juce::Rectangle<int> padBayBounds_;
     juce::Rectangle<int> padBracketBounds_;
 

@@ -1,11 +1,13 @@
 // Real-time-safe C++20 KE-310 v2 DSP core.
 // Upper/Lower 16 voices mirror research/research_v2/data/exp44_consolidated_models.json.
-// Pedal 3 voices mirror research/research_v2/data/exp51_pedal_abx_refinement_and_sustain.json.
+// Pedal 3 voices mirror research/research_v2/data/exp82_pedal_bus_step_dsp_integration.json
+// (exp51 filters/keyers + exp70/71/75/80 independent digital divider + exp81 shared deterministic RC bus step).
 // Upper Presets preserve v1 timbres with exp58-60 knob ranges.
 // Zero heap allocations inside processBlock(), noteOn(), noteOff(), applyState(), or reset().
 #pragma once
 
 #include "Biquad.hpp"
+#include "ElectroChordEngine.hpp"
 #include "KE310Params.hpp"
 #include "KE310V2Params.hpp"
 #include "Oscillators.hpp"
@@ -99,6 +101,9 @@ struct KE310State
     bool tibiaBusLoadComp = true;
     bool expressionLoudnessComp = true;
     double analogNoiseLevel = 0.0;
+
+    // Electro Chord Bass II (default disabled; zero effect on legacy organ/preset behavior)
+    ElectroChordState ecb{};
 };
 
 class KE310EngineCore
@@ -117,7 +122,7 @@ public:
     {
         fs_ = sampleRate;
         tos_.prepare(state_.a4Hz, state_.vintageTos);
-        pedalVco_.setConfig(440.0, state_.vintagePedalVco);
+        pedalVco_.setConfig(state_.a4Hz, state_.vintagePedalVco);
         vibratoLfo_.prepare(fs_);
         reverbRotor_.prepare(fs_);
         reverbStat_.prepare(fs_);
@@ -154,10 +159,14 @@ public:
             pedalFluteBleedLp_.designMatched48k(&lp1, 1, 0.0, fs_);
         }
         pedalStringBass_.prepare(fs_);
+        pedalBusSwitchStep_.prepare(kPedalBusSwitchStepV2, fs_);
 
         // Prepare opt-in idle TOS clock leakage (exp53, default inactive)
         idleLeakRotor_.prepare(kIdleLeakUpperRotor, fs_);
         idleLeakStat_.prepare(kIdleLeakUpperStationary, fs_);
+
+        // Prepare Electro Chord Bass II (zero-allocation header-only DSP)
+        ecb_.prepare(fs_);
 
         // Prepare preserved v1 Upper Presets
         for (std::size_t i = 0; i < kNumFixedPresets; ++i)
@@ -205,7 +214,6 @@ public:
         }
         pedalVco_.reset();
         pedalActiveMidi_ = -1;
-        pedalPhase16_ = 0.0;
         pedalPhase8_ = 0.0;
         pedalNoteAgeS_ = 0.0;
         pedalSustEnv_.reset();
@@ -218,6 +226,7 @@ public:
         pedalFlutePreStep_.reset();
         pedalFluteBleedLp_.reset();
         pedalStringBass_.reset();
+        pedalBusSwitchStep_.reset();
 
         for (std::size_t v = 0; v < kNumUpperLowerVoices; ++v)
         {
@@ -231,6 +240,7 @@ public:
 
         idleLeakRotor_.reset();
         idleLeakStat_.reset();
+        ecb_.reset();
 
         masterTimeS_ = 0.0;
         repeatPhase_ = 0.0;
@@ -261,21 +271,50 @@ public:
 
     void applyState(const KE310State& newState) noexcept
     {
+        const bool wasLowerMuted = isLowerOrganMutedByEcb();
         if (newState.a4Hz != tos_.a4Hz() || newState.vintageTos != tos_.vintageTos())
         {
             tos_.prepare(newState.a4Hz, newState.vintageTos);
             rebuildV2NoteCache();
         }
-        pedalVco_.setVintageStretch(newState.vintagePedalVco);
+        if (newState.a4Hz != pedalVco_.a4Hz() || newState.vintagePedalVco != pedalVco_.vintageStretch())
+        {
+            pedalVco_.setConfig(newState.a4Hz, newState.vintagePedalVco);
+            pedalTablesReady_ = false;
+        }
         if (!anyKeyHeld() && masterTimeS_ == 0.0 && std::abs(newState.expression - state_.expression) > 1e-9)
         {
             expSmooth_ = std::clamp(newState.expression, 0.0, 1.0);
         }
         state_ = newState;
+        state_.ecb.enableBassBourdon16 = state_.pedalBourdon16;
+        state_.ecb.enableBassMajorFlute8 = state_.pedalMajorFlute8;
+        state_.ecb.enableBassStringBass = state_.pedalStringBass;
+        state_.ecb.rawCalibrationGain = state_.rawCalibrationGain;
+        ecb_.applyState(state_.ecb);
+        if (!wasLowerMuted && isLowerOrganMutedByEcb())
+        {
+            for (auto& l : lowerNotes_)
+            {
+                if (l.held)
+                {
+                    l.held = false;
+                    for (auto& e : l.v2Env)
+                    {
+                        e.triggerOff();
+                    }
+                }
+            }
+        }
         if (!anyKeyHeld() && masterTimeS_ == 0.0)
         {
             snapTabGainsToState();
         }
+    }
+
+    bool isLowerOrganMutedByEcb() const noexcept
+    {
+        return state_.ecb.enabled && (state_.ecb.keyingMode == EcbKeyingMode::SingleFinger);
     }
 
     const KE310State& state() const noexcept { return state_; }
@@ -311,6 +350,10 @@ public:
 
     bool hasHeldLowerNoteInRange(int minMidi, int maxMidi) const noexcept
     {
+        if (ecb_.hasHeldLowerNoteInRange(minMidi, maxMidi))
+        {
+            return true;
+        }
         const int lo = std::clamp(minMidi, 0, 127);
         const int hi = std::clamp(maxMidi, lo, 127);
         for (int m = lo; m <= hi; ++m)
@@ -412,21 +455,26 @@ public:
         }
         else if (manual == Manual::Lower)
         {
-            auto& slot = lowerNotes_[idx];
-            const bool existed = slot.active;
-            slot.active = true;
-            slot.held = true;
-            slot.noteAgeS = existed ? slot.noteAgeS : 0.0;
-            for (std::size_t lv = 0; lv < kNumLowerVoices; ++lv)
+            // KE-310 Manual P.11: SINGLE mode mutes Lower organ voices; NORMAL mode layers them with ECB2
+            ecb_.noteOnLower(midiNote);
+            if (!isLowerOrganMutedByEcb())
             {
-                const std::size_t v = kNumUpperVoices + lv;
-                const auto& vs = kUpperLowerVoiceSpecs[v];
-                const bool restart = !existed || !slot.v2Env[lv].active;
-                slot.v2Env[lv].triggerOn(vs.attackOrder, restart);
-                if (restart)
+                auto& slot = lowerNotes_[idx];
+                const bool existed = slot.active;
+                slot.active = true;
+                slot.held = true;
+                slot.noteAgeS = existed ? slot.noteAgeS : 0.0;
+                for (std::size_t lv = 0; lv < kNumLowerVoices; ++lv)
                 {
-                    slot.v2Phase[lv] = state_.freeRunPhase ? wrap01(masterTimeS_ * tos_.noteFreq(midiNote + vs.footageSemitones)) : 0.0;
-                    slot.v2TableReady[lv] = false;
+                    const std::size_t v = kNumUpperVoices + lv;
+                    const auto& vs = kUpperLowerVoiceSpecs[v];
+                    const bool restart = !existed || !slot.v2Env[lv].active;
+                    slot.v2Env[lv].triggerOn(vs.attackOrder, restart);
+                    if (restart)
+                    {
+                        slot.v2Phase[lv] = state_.freeRunPhase ? wrap01(masterTimeS_ * tos_.noteFreq(midiNote + vs.footageSemitones)) : 0.0;
+                        slot.v2TableReady[lv] = false;
+                    }
                 }
             }
         }
@@ -436,6 +484,7 @@ public:
             const int prevActive = pedalActiveMidi_;
             const int newActive = pedalVco_.noteOn(midiNote);
             pedalHeld_ = (newActive >= 0);
+            ecb_.setManualPedalHeld(pedalHeld_);
             if (newActive != prevActive || !wasHeld)
             {
                 const bool samePitch = (newActive == prevActive && prevActive >= 0);
@@ -445,8 +494,15 @@ public:
                 pedalActiveMidi_ = newActive;
                 if (!pedalSounding)
                 {
-                    pedalPhase16_ = state_.freeRunPhase ? wrap01(masterTimeS_ * pedalVco_.noteFreq(newActive, -12)) : 0.0;
-                    pedalPhase8_ = state_.freeRunPhase ? wrap01(masterTimeS_ * pedalVco_.noteFreq(newActive, 0)) : 0.0;
+                    if (state_.freeRunPhase)
+                    {
+                        const double cyc = masterTimeS_ * pedalVco_.noteFreq(newActive, 0);
+                        pedalPhase8_ = cyc - 2.0 * std::floor(cyc * 0.5);
+                    }
+                    else
+                    {
+                        pedalPhase8_ = 0.0;
+                    }
                     pedalNoteAgeS_ = 0.0;
                     pedalTablesReady_ = false;
                 }
@@ -456,6 +512,11 @@ public:
                 }
                 pedalBourdonEnv_.triggerOn(kPedalBourdon16V2.attackOrder, !pedalSounding);
                 pedalFluteEnv_.triggerOn(kPedalMajorFlute8V2.attackOrder, !pedalSounding);
+                if (!wasHeld && newActive >= 0 && state_.enableKeyingTransients
+                    && (state_.pedalBourdon16 || state_.pedalMajorFlute8 || state_.pedalStringBass))
+                {
+                    pedalBusSwitchStep_.triggerOn();
+                }
                 const double fSb = pedalVco_.noteFreq(newActive, 0);
                 pedalStringBass_.triggerOn(newActive, fSb, pedalPhase8_ * 2.0 * std::numbers::pi);
             }
@@ -484,6 +545,7 @@ public:
         }
         else if (manual == Manual::Lower)
         {
+            ecb_.noteOffLower(midiNote);
             auto& slot = lowerNotes_[idx];
             if (slot.active)
             {
@@ -498,6 +560,7 @@ public:
         {
             const int newActive = pedalVco_.noteOff(midiNote);
             pedalHeld_ = (newActive >= 0);
+            ecb_.setManualPedalHeld(pedalHeld_);
             if (newActive >= 0 && newActive != pedalActiveMidi_)
             {
                 pedalActiveMidi_ = newActive;
@@ -532,6 +595,7 @@ public:
         }
         else if (manual == Manual::Lower)
         {
+            ecb_.clearLowerNotes();
             for (auto& l : lowerNotes_)
             {
                 if (l.held)
@@ -548,6 +612,7 @@ public:
         {
             pedalVco_.reset();
             pedalHeld_ = false;
+            ecb_.setManualPedalHeld(false);
             pedalBourdonEnv_.triggerOff();
             pedalFluteEnv_.triggerOff();
             pedalStringBass_.triggerOff();
@@ -563,11 +628,27 @@ public:
 
     void processBlock(int numSamples, double* mixOut, double* rotorOut, double* statOut) noexcept
     {
+        processBlock(numSamples, mixOut, rotorOut, statOut, ke310::rhythmbox::HostTransportInfo{});
+    }
+
+    void processBlock(int numSamples,
+                      double* mixOut,
+                      double* rotorOut,
+                      double* statOut,
+                      const ke310::rhythmbox::HostTransportInfo& host) noexcept
+    {
+        ke310::rhythmbox::HostTransportInfo subHost = host;
+        const double effBpm = (host.hasBpm && host.bpm >= 10.0) ? host.bpm : state_.ecb.bpm;
+        const double beatsPerSample = std::max(10.0, effBpm) / (60.0 * fs_);
         int offset = 0;
         while (offset < numSamples)
         {
             const int chunk = std::min(kMaxSubBlock, numSamples - offset);
-            processSubBlock(chunk);
+            processSubBlock(chunk, subHost);
+            if (subHost.hasPpqPosition)
+            {
+                subHost.ppqPosition += static_cast<double>(chunk) * beatsPerSample;
+            }
             for (int i = 0; i < chunk; ++i)
             {
                 const std::size_t si = static_cast<std::size_t>(i);
@@ -590,11 +671,27 @@ public:
 
     void processBlock(int numSamples, float* mixOut, float* rotorOut, float* statOut) noexcept
     {
+        processBlock(numSamples, mixOut, rotorOut, statOut, ke310::rhythmbox::HostTransportInfo{});
+    }
+
+    void processBlock(int numSamples,
+                      float* mixOut,
+                      float* rotorOut,
+                      float* statOut,
+                      const ke310::rhythmbox::HostTransportInfo& host) noexcept
+    {
+        ke310::rhythmbox::HostTransportInfo subHost = host;
+        const double effBpm = (host.hasBpm && host.bpm >= 10.0) ? host.bpm : state_.ecb.bpm;
+        const double beatsPerSample = std::max(10.0, effBpm) / (60.0 * fs_);
         int offset = 0;
         while (offset < numSamples)
         {
             const int chunk = std::min(kMaxSubBlock, numSamples - offset);
-            processSubBlock(chunk);
+            processSubBlock(chunk, subHost);
+            if (subHost.hasPpqPosition)
+            {
+                subHost.ppqPosition += static_cast<double>(chunk) * beatsPerSample;
+            }
             for (int i = 0; i < chunk; ++i)
             {
                 const std::size_t si = static_cast<std::size_t>(i);
@@ -614,6 +711,10 @@ public:
             offset += chunk;
         }
     }
+
+    void restartElectroChordSequencer() noexcept { ecb_.restartSequencer(); }
+    ElectroChordEngine& electroChordEngine() noexcept { return ecb_; }
+    const ElectroChordEngine& electroChordEngine() const noexcept { return ecb_; }
 
     // Inspection & unit-probe helpers
     double maxAllFilterPoleRadius() const noexcept
@@ -645,6 +746,7 @@ public:
         }
         maxR = std::max(maxR, wowBaseFilter_.maxPoleRadius());
         maxR = std::max(maxR, marimbaBusFilter_.maxPoleRadius());
+        maxR = std::max(maxR, ecb_.maxPoleRadius());
         return maxR;
     }
 
@@ -1456,7 +1558,7 @@ private:
         return false;
     }
 
-    void processSubBlock(int n) noexcept
+    void processSubBlock(int n, const ke310::rhythmbox::HostTransportInfo& host) noexcept
     {
         const KE310State& st = state_;
         const bool pPerc = st.presetPerc2_23;
@@ -2155,7 +2257,6 @@ private:
             {
                 preparePedalTables(pedalActiveMidi_);
             }
-            const double fB = pedalVco_.noteFreq(pedalActiveMidi_, kPedalBourdon16V2.footageSemitones);
             const double fF = pedalVco_.noteFreq(pedalActiveMidi_, kPedalMajorFlute8V2.footageSemitones);
             const double f16Bleed = 0.5 * fF;
             const double bleedAmp = (4.0 / std::numbers::pi) * std::pow(10.0, kPedalMajorFlute8V2.bleed16.bleedGainRelH1Db / 20.0);
@@ -2170,13 +2271,15 @@ private:
 
             const double pedVolGain = pedalVolumeGainForParam(st.pedalVolume);
             const double sbRuntimeTrim = st.rawCalibrationGain ? 1.0 : kVolumeBalanceParams.pedalStringBassRuntimeTrimLin;
-            double ph16 = pedalPhase16_;
+            // Single shared digital divider phase in [0, 2) cycles = [0, 4*pi) rad.
+            // Pedal uses its own ~66.15 kHz clock independent of OSC-07 main TOS, so vibrato pitchMult_ does NOT apply.
             double ph8 = pedalPhase8_;
 
             for (int i = 0; i < n; ++i)
             {
                 const std::size_t si = static_cast<std::size_t>(i);
-                const double pm = pitchMult_[si];
+                const double ph8Rad = twoPi * ph8;
+                const double ph16Rad = 0.5 * ph8Rad;
 
                 double duOnB = 0.0, duOffB = 0.0, dmOnB = 0.0, dmOffB = 0.0;
                 double duOnF = 0.0, duOffF = 0.0, dmOnF = 0.0, dmOffF = 0.0;
@@ -2190,7 +2293,7 @@ private:
                 if (runPedalBourdon)
                 {
                     const double gB = st.pedalSustain ? gSust : gGateB;
-                    double yB = pedalBourdonFilter_.processSample(pedalBourdonTable_.evalChebyshev(twoPi * ph16) * gB);
+                    double yB = pedalBourdonFilter_.processSample(pedalBourdonTable_.evalChebyshev(ph16Rad) * gB);
                     if (doPreB)
                     {
                         const double ds = kPedalBourdon16V2.keyingStep.dcPreRelOsc * bRawRms
@@ -2203,10 +2306,10 @@ private:
                 if (runPedalFlute)
                 {
                     const double gF = st.pedalSustain ? gSust : gGateF;
-                    double rawF = pedalFluteTable_.evalChebyshev(twoPi * ph8);
+                    double rawF = pedalFluteTable_.evalChebyshev(ph8Rad);
                     if (doFluteBleed)
                     {
-                        const double phBleed = 0.5 * twoPi * ph8 + kPedalMajorFlute8V2.bleed16.phaseOffsetRad;
+                        const double phBleed = ph16Rad + kPedalMajorFlute8V2.bleed16.phaseOffsetRad;
                         double b16 = 0.0;
                         for (int k = 1; k <= maxBleedK; k += 2)
                         {
@@ -2230,19 +2333,17 @@ private:
 
                 if (runPedalSb)
                 {
-                    pedalSbBuf_[si] = pedalStringBass_.processSample(
-                        pm, st.enableSubOctBleed, st.enableKeyingTransients, st.pedalSustain, st.pedalSustainTime)
+                    pedalSbBuf_[si] = pedalStringBass_.processSampleSharedPhase(
+                        ph8Rad, st.enableSubOctBleed, st.enableKeyingTransients, st.pedalSustain, st.pedalSustainTime)
                         * (pedVolGain * sbRuntimeTrim);
                 }
 
-                ph16 = wrap01(ph16 + (fB * pm) * invFs);
-                ph8 += (fF * pm) * invFs;
+                ph8 += fF * invFs;
                 if (ph8 >= 2.0)
                 {
                     ph8 -= 2.0 * std::floor(ph8 * 0.5);
                 }
             }
-            pedalPhase16_ = ph16;
             pedalPhase8_ = ph8;
             pedalNoteAgeS_ += static_cast<double>(n) * invFs;
 
@@ -2330,6 +2431,7 @@ private:
         }
 
         // Pedal 3 v2 voices (all Stationary bus)
+        pedalBusTabScale_.fill(0.0);
         auto routePedalVoice = [&](std::size_t vIdx, const double* buf) noexcept
         {
             if (!voiceRunning[vIdx])
@@ -2340,8 +2442,11 @@ private:
             double g = voiceTabGain_[vIdx];
             for (int i = 0; i < n; ++i)
             {
+                const std::size_t si = static_cast<std::size_t>(i);
                 g = stepLinearGain(g, targetG, tabStep);
-                statSub_[static_cast<std::size_t>(i)] += buf[i] * smoothTabCurve(g) * v2Headroom;
+                const double cg = smoothTabCurve(g);
+                pedalBusTabScale_[si] = std::max(pedalBusTabScale_[si], cg);
+                statSub_[si] += buf[i] * cg * v2Headroom;
             }
             voiceTabGain_[vIdx] = g;
             if (!voiceActive[vIdx] && g == 0.0)
@@ -2366,6 +2471,16 @@ private:
         routePedalVoice(static_cast<std::size_t>(VoiceId::PedalBourdon16), pedalBourdonBuf_.data());
         routePedalVoice(static_cast<std::size_t>(VoiceId::PedalMajorFlute8), pedalFluteBuf_.data());
         routePedalVoice(static_cast<std::size_t>(VoiceId::PedalStringBass), pedalSbBuf_.data());
+        // Single shared deterministic ON-only Pedal-bus RC switch step (exp81/exp82)
+        if (st.enableKeyingTransients && pedalBusSwitchStep_.isActive())
+        {
+            const double pedVolGain = pedalVolumeGainForParam(st.pedalVolume);
+            for (int i = 0; i < n; ++i)
+            {
+                const std::size_t si = static_cast<std::size_t>(i);
+                statSub_[si] += pedalBusSwitchStep_.processSample() * pedVolGain * pedalBusTabScale_[si] * v2Headroom;
+            }
+        }
 
         // Preserved v1 Upper Presets with exp59 Preset Volume range & preserved 0.18 poly headroom
         const double presetGain = presetVolumeGainForParam(st.presetVolume) * (st.rawCalibrationGain ? 1.0 : 0.18);
@@ -2476,6 +2591,18 @@ private:
             statSub_[si] *= vibAm_[si];
         }
 
+        // Electro Chord Bass II -> Stationary bus (before Ensemble / Reverb / Expression / Total Volume)
+        if (st.ecb.enabled)
+        {
+            ecb_.processBlock(n, ecbChordSub_.data(), ecbBassSub_.data(), host);
+            const double pedVolGain = pedalVolumeGainForParam(st.pedalVolume);
+            for (int i = 0; i < n; ++i)
+            {
+                const std::size_t si = static_cast<std::size_t>(i);
+                statSub_[si] += ecbChordSub_[si] + ecbBassSub_[si] * pedVolGain;
+            }
+        }
+
         // Optional opt-in Idle TOS clock leakage (exp53, default false -> zero CPU & silent)
         if (st.enableIdleTosLeakage)
         {
@@ -2581,6 +2708,7 @@ private:
     BiquadCascade<kMaxFilterSections> pedalFlutePreStep_{};
     BiquadCascade<1> pedalFluteBleedLp_{};
     PedalStringBassVoiceV2 pedalStringBass_{};
+    PedalBusSwitchStepV2 pedalBusSwitchStep_{};
     BandlimitedStaircaseTable pedalBourdonTable_{};
     BandlimitedStaircaseTable pedalFluteTable_{};
     BandlimitedStaircaseTable scratchTable_{};
@@ -2601,7 +2729,6 @@ private:
     std::array<LowerNoteState, 128> lowerNotes_{};
 
     int pedalActiveMidi_ = -1;
-    double pedalPhase16_ = 0.0;
     double pedalPhase8_ = 0.0;
     double pedalNoteAgeS_ = 0.0;
     PedalSustainEnvV2 pedalSustEnv_{};
@@ -2649,10 +2776,14 @@ private:
     std::array<double, kMaxSubBlock> pedalBourdonBuf_{};
     std::array<double, kMaxSubBlock> pedalFluteBuf_{};
     std::array<double, kMaxSubBlock> pedalSbBuf_{};
+    std::array<double, kMaxSubBlock> pedalBusTabScale_{};
     std::array<std::array<double, kMaxSubBlock>, 7> presetBufs_{};
     std::array<double, kMaxSubBlock> rotorSub_{};
     std::array<double, kMaxSubBlock> statSub_{};
     std::array<double, kMaxSubBlock> mixSub_{};
+    ElectroChordEngine ecb_{};
+    std::array<double, kMaxSubBlock> ecbChordSub_{};
+    std::array<double, kMaxSubBlock> ecbBassSub_{};
 
     // Tier A+B precomputed caches (heap-allocated once in prepare(), never in processBlock/noteOn/applyState)
     std::vector<CachedV2NoteData> noteCache_{};
@@ -2707,10 +2838,29 @@ public:
     {
         core_->processBlock(numSamples, mixOut, rotorOut, statOut);
     }
+    void processBlock(int numSamples,
+                      double* mixOut,
+                      double* rotorOut,
+                      double* statOut,
+                      const ke310::rhythmbox::HostTransportInfo& host) noexcept
+    {
+        core_->processBlock(numSamples, mixOut, rotorOut, statOut, host);
+    }
     void processBlock(int numSamples, float* mixOut, float* rotorOut, float* statOut) noexcept
     {
         core_->processBlock(numSamples, mixOut, rotorOut, statOut);
     }
+    void processBlock(int numSamples,
+                      float* mixOut,
+                      float* rotorOut,
+                      float* statOut,
+                      const ke310::rhythmbox::HostTransportInfo& host) noexcept
+    {
+        core_->processBlock(numSamples, mixOut, rotorOut, statOut, host);
+    }
+    void restartElectroChordSequencer() noexcept { core_->restartElectroChordSequencer(); }
+    ElectroChordEngine& electroChordEngine() noexcept { return core_->electroChordEngine(); }
+    const ElectroChordEngine& electroChordEngine() const noexcept { return core_->electroChordEngine(); }
 
     double maxAllFilterPoleRadius() const noexcept { return core_->maxAllFilterPoleRadius(); }
     std::size_t findBlockIndex(std::size_t voiceIdx, int midiNote) const noexcept

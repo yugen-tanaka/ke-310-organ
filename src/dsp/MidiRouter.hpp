@@ -19,7 +19,8 @@ inline constexpr int kMidiChannelOmni = 0;
 enum class MidiMode : int
 {
     MultiChannel = 0,
-    SingleKeyboardSplit = 1
+    SingleKeyboardSplit = 1,
+    SingleKeyboardSplit2Zone = 2
 };
 
 struct MidiRouterConfig
@@ -78,13 +79,17 @@ public:
     void setConfig(const MidiRouterConfig& newCfg, KE310Engine& engine) noexcept
     {
         const bool modeChanged = (newCfg.mode != cfg_.mode);
-        const bool upperChanged = modeChanged
+        const bool splitChanged = (newCfg.mode != MidiMode::MultiChannel)
+            && ((newCfg.splitInputChannel != cfg_.splitInputChannel)
+                || (newCfg.pedalSplitMaxNote != cfg_.pedalSplitMaxNote)
+                || (newCfg.lowerSplitMaxNote != cfg_.lowerSplitMaxNote));
+        const bool upperChanged = modeChanged || splitChanged
             || (newCfg.upperChannel != cfg_.upperChannel)
             || (newCfg.upperOctaveShift != cfg_.upperOctaveShift);
-        const bool lowerChanged = modeChanged
+        const bool lowerChanged = modeChanged || splitChanged
             || (newCfg.lowerChannel != cfg_.lowerChannel)
             || (newCfg.lowerOctaveShift != cfg_.lowerOctaveShift);
-        const bool pedalChanged = modeChanged
+        const bool pedalChanged = modeChanged || splitChanged
             || (newCfg.pedalChannel != cfg_.pedalChannel)
             || (newCfg.pedalOctaveShift != cfg_.pedalOctaveShift)
             || (newCfg.foldPedalOctave != cfg_.foldPedalOctave);
@@ -129,6 +134,23 @@ public:
                 appendTarget(out, Manual::Pedal, midiNote);
             }
             else if (midiNote <= cfg_.lowerSplitMaxNote)
+            {
+                appendTarget(out, Manual::Lower, midiNote);
+            }
+            else
+            {
+                appendTarget(out, Manual::Upper, midiNote);
+            }
+            return out;
+        }
+
+        if (cfg_.mode == MidiMode::SingleKeyboardSplit2Zone)
+        {
+            if (!channelMatches(cfg_.splitInputChannel, channel1Based))
+            {
+                return out;
+            }
+            if (midiNote <= cfg_.lowerSplitMaxNote)
             {
                 appendTarget(out, Manual::Lower, midiNote);
             }
