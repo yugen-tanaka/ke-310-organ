@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install build & JUCE Linux dependencies
         run: |
@@ -59,13 +59,13 @@ jobs:
           (cd dist_stage_rb && zip -r ../dist_out/KE-Rhythmbox-Linux-x64.zip .)
 
       - name: Upload Linux release packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KE310-Linux-x64-Package
           path: dist_out/*.zip
 
       - name: Upload Linux validation logs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KE310-Linux-x64-Logs
           path: validation-logs/
@@ -75,7 +75,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configure CMake (macOS arm64 Release)
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64"
@@ -124,13 +124,13 @@ jobs:
           ditto -c -k dist_stage_rb "dist_out/KE-Rhythmbox-macOS-arm64.zip"
 
       - name: Upload macOS release packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KE310-macOS-arm64-Package
           path: dist_out/*.zip
 
       - name: Upload macOS validation logs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KE310-macOS-arm64-Logs
           path: validation-logs/
@@ -140,7 +140,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configure CMake (Release)
         run: cmake -B build -A x64
@@ -186,13 +186,13 @@ jobs:
           Compress-Archive -Path "dist_stage_rb\*" -DestinationPath "dist_out\KE-Rhythmbox-Windows-x64.zip" -Force
 
       - name: Upload Windows release packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KE310-Windows-x64-Package
           path: dist_out/*.zip
 
       - name: Upload Windows validation logs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KE310-Windows-x64-Logs
           path: validation-logs/
@@ -206,7 +206,7 @@ jobs:
       contents: write
     steps:
       - name: Download packaged archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: KE310-*-Package
           path: release-assets
@@ -222,7 +222,7 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           prerelease: ${{ steps.tag_meta.outputs.prerelease == 'true' }}
           generate_release_notes: true
